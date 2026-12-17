@@ -494,7 +494,9 @@ def oneoff_class(rel,tag,version,rule):
         return 'once','文件名明确标识预览图或临时截图'
     return 'review','仅凭名称不能确定是否为一次性'
 
-def output_files(owners,active,mounts,warnings,cfg):
+# These formats exist only in the browser, never in the cleanup or tagging pipeline.
+BROWSE_TYPES={'.md':'文档','.json':'数据'}
+def output_files(owners,active,mounts,warnings,cfg,browse=False):
     now=time.time()
     for root,repo,g,problem in output_roots(owners,cfg,warnings):
         mode=g['mode'] if g else 'protect'
@@ -512,7 +514,9 @@ def output_files(owners,active,mounts,warnings,cfg):
             for name in files:
                 p=folder/name
                 suffix=p.suffix.lower()
-                if suffix not in ONE_TYPES or name.startswith(('.','~$')):continue
+                view_only=browse and suffix in BROWSE_TYPES
+                if name.startswith(('.','~$')) or (not view_only and suffix not in ONE_TYPES):continue
+                if view_only and re.search(r'private|token|secret|credential|password|account|cookie|session|auth|config|settings|package(-lock)?[.]json|密钥|密码|账号',str(p.relative_to(root)),re.I):continue
                 try:st=p.lstat()
                 except OSError:continue
                 if not stat.S_ISREG(st.st_mode) or st.st_nlink!=1 or st.st_uid!=os.getuid():continue
@@ -522,24 +526,29 @@ def output_files(owners,active,mounts,warnings,cfg):
                 tag=cfg.get('marks',{}).get(pathkey)
                 rule=output_rule(rel)
                 days=RULES[rule][2]
-                kind,why=oneoff_class(rel,tag,version,rule)
+                kind,why=('protected','仅供浏览，不参与清理') if view_only else oneoff_class(rel,tag,version,rule)
                 if problem:kind,why='protected',problem
-                if getattr(st,'st_flags',0)&0x40000000:kind,why='protected','未下载的云端文件'
+                offline=bool(getattr(st,'st_flags',0)&0x40000000)
+                if offline:kind,why='protected','未下载的云端文件'
                 uid=key_for('once:'+pathkey+str(ident(st))+(g['id'] if g else '')+mode)
                 last=max(st.st_ctime,st.st_atime,st.st_mtime)
                 old=old_enough(st,now,days)
                 ready=kind=='once' and old and not busy and not problem
                 row=dict(id=uid,project=g['name'] if g else root.parent.name,mode=mode,path=str(p),name=name,
-                         type=ONE_TYPES[suffix],kind=kind,why=why,busy=busy,ready=ready,marked=bool(tag),
+                         type=BROWSE_TYPES[suffix] if view_only else ONE_TYPES[suffix],kind=kind,why=why,busy=busy,ready=ready,marked=bool(tag),
                          rule=rule,days=days,old=old,age=max(0,int((now-last)//DAY)),size=st.st_blocks*512,
                          automatic=ready and mode=='auto' and cfg.get('enabled',False))
+                if browse:
+                    row.update(projectID=g['id'] if g else key_for('workspace:'+str(root.parent)),
+                               root=str(root),offline=offline,bytes=st.st_size,
+                               fingerprint=':'.join(map(str,ident(st)[:-1])))
                 yield row,p,st,repo,root,version
 
 def output_report():
     cfg=once_settings()
     warnings=set()
     owners=catalog(warnings,modes())[1]
-    rows=[a[0] for a in output_files(owners,opened(),bind_paths(),warnings,cfg)]
+    rows=[a[0] for a in output_files(owners,opened(),bind_paths(),warnings,cfg,browse=True)]
     rows.sort(key=lambda r:(not r['ready'],r['kind']!='once',r['kind']!='review',-r['age'],r['path']))
     return dict(items=rows,enabled=cfg.get('enabled',False),warnings=sorted(warnings))
 

@@ -2,6 +2,7 @@
 #import <WebKit/WebKit.h>
 #import <unistd.h>
 #import "DesktopCard.h"
+#import "FileActions.h"
 
 static NSString *engine(void) {return [[NSBundle mainBundle] pathForResource:@"engine" ofType:@"py"];}
 static NSDictionary *RunEngine(NSArray *args) {
@@ -18,6 +19,7 @@ static NSDictionary *RunEngine(NSArray *args) {
 @interface Controller : NSObject <NSApplicationDelegate,WKScriptMessageHandler,WKNavigationDelegate>
 @property(nonatomic,strong) NSWindow *window;
 @property(nonatomic,strong) WKWebView *web;
+@property(nonatomic,strong) FileActions *files;
 @property(nonatomic,strong) NSURL *page;
 @property(nonatomic,strong) DesktopCard *card;
 @property(nonatomic,strong) NSTimer *meterTimer;
@@ -103,6 +105,7 @@ static NSDictionary *RunEngine(NSArray *args) {
  cfg.websiteDataStore=[WKWebsiteDataStore nonPersistentDataStore];
  [cfg.userContentController addScriptMessageHandler:self name:@"care"];
  self.web=[[WKWebView alloc] initWithFrame:self.window.contentView.bounds configuration:cfg];
+ self.files=[FileActions new];
  self.web.navigationDelegate=self;
  self.window.contentView=self.web;
  self.page=[[NSBundle mainBundle] URLForResource:@"index" withExtension:@"html"];
@@ -126,6 +129,12 @@ static NSDictionary *RunEngine(NSArray *args) {
  NSString *op=body[@"op"];
  NSNumber *token=body[@"token"];
  if (![op isKindOfClass:NSString.class] || ![token isKindOfClass:NSNumber.class])return;
+ if ([@[@"outputPreview",@"outputSave",@"outputFetch"] containsObject:op]) {
+  [self.files perform:op identifier:body[@"arg"] window:self.window reply:^(NSDictionary *payload){
+   [self.web callAsyncJavaScript:@"window.receive(token, payload)" arguments:@{@"token":token,@"payload":payload} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
+  }];
+  return;
+ }
  if ([op isEqual:@"saveWarning"]) {
   BOOL saved=SaveSpaceWarning(body[@"arg"],self.totalBytes);
   NSDictionary *payload=saved?@{@"warningGB":@(SpaceWarningGB())}:@{@"error":@"请输入大于 0 且不超过磁盘总容量的 GB 数值，最多两位小数。"};
@@ -180,6 +189,7 @@ static NSDictionary *RunEngine(NSArray *args) {
  dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{
   NSDictionary *obj=RunEngine(args);
   dispatch_async(dispatch_get_main_queue(),^{
+   if([op isEqual:@"outputs"])[self.files updateItems:obj[@"items"]];
    if([op isEqual:@"clean"])[self refreshSpace:nil];
    if([obj[@"disk"] isKindOfClass:NSDictionary.class]){
     self.totalBytes=[obj[@"disk"][@"total"] doubleValue];

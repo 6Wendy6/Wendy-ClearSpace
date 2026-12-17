@@ -2,7 +2,7 @@
 
 在 Mac 桌面查看可用空间，按 Git 项目检查缓存和临时文件。同一仓库的多个工作树共用一条规则。首次打开只扫描，自动清理默认关闭。
 
-**[下载 Mac 版 1.7 预览包（ZIP）](https://raw.githubusercontent.com/6Wendy6/Wendy-ClearSpace/downloads/Wendy-ClearSpace-1.7-Mac.zip)** · [项目管理](#新项目如何加入) · [开发手册](HANDBOOK.md) · [从源码构建](#分享和维护)
+**[下载 Mac 版 1.8 预览包（ZIP）](https://raw.githubusercontent.com/6Wendy6/Wendy-ClearSpace/downloads/Wendy-ClearSpace-1.8-Mac.zip)** · [项目管理](#新项目如何加入) · [开发手册](HANDBOOK.md) · [从源码构建](#分享和维护)
 
 适用于搭载 Apple 芯片或 Intel 处理器的 Mac。需要 macOS 13 或更高版本，以及 Xcode 或 Apple 命令行工具提供的 Python 3.9 或更高版本。
 
@@ -11,7 +11,7 @@
 <details>
 <summary>核对下载文件的 SHA-256</summary>
 
-在下载目录运行 `shasum -a 256 Wendy-ClearSpace-1.7-Mac.zip`，核对输出是否与[本版本校验值](https://github.com/6Wendy6/Wendy-ClearSpace/blob/downloads/Wendy-ClearSpace-1.7-Mac.zip.sha256)一致。
+在下载目录运行 `shasum -a 256 Wendy-ClearSpace-1.8-Mac.zip`，核对输出是否与[本版本校验值](https://github.com/6Wendy6/Wendy-ClearSpace/blob/downloads/Wendy-ClearSpace-1.8-Mac.zip.sha256)一致。
 
 </details>
 
@@ -77,9 +77,15 @@
 
 ## 一次性图片、Excel 和文档
 
-「一次性文件」列出文件名、项目、实际占用、闲置时间和识别理由。可按项目、路径、类型搜索，按状态筛选，点击文件在访达定位。只读取路径和文件属性，不打开文档内容。工具无法知道一份文件实际看过几次。
+从左侧「项目」进入「一次性文件」。选择项目后，依次展开输出目录和子文件夹。数字是包含下级目录的文件数。上方路径可以返回任意一级，搜索和状态筛选只影响当前范围。左侧仅列出有匹配文件的项目。「预览下次清理」和规则开关仍覆盖全部项目。
 
-- 查看 Git 项目根目录的 `.tmp/`、`outputs/` 和 `output/`，以及 `~/Documents/ChatGPT/项目/outputs/`、`~/Documents/Codex/日期/任务/outputs/`，每个输出目录向下检查五层。仅处理常见图片、XLS/XLSX、CSV、DOC/DOCX、PDF、PPTX 和 TXT。JSON、源码、数据库和压缩包不适用。
+- 扫描只读取路径和文件属性。点击文件名查看详情、在访达定位或设置保留方式。点击眼睛图标调用 macOS 快速查看，可预览图片、Excel、PDF 等，支持程度取决于系统。按 Esc 或点「完成」关闭。预览或另存可能更新访问时间，闲置时间会重新计算。
+- 点击下载图标可将本地文件另存为副本，默认位置是「下载」。不覆盖已有文件，原件的清理规则不变。如需保留原件，请另设「长期保留」。未下载的 iCloud 文件需先确认下载到原位置，完成后刷新列表。其他云盘请使用访达下载。
+- 输出目录中符合条件的 JSON 和 Markdown 仅供浏览，不参与一次性文件标记和清理。文件被移动或替换后请刷新再试。
+
+### 清理范围和条件
+
+- 查看 Git 项目根目录的 `.tmp/`、`outputs/` 和 `output/`，以及 `~/Documents/ChatGPT/项目/outputs/`、`~/Documents/Codex/日期/任务/outputs/`，每个输出目录向下检查五层。仅清理符合条件的常见图片、XLS/XLSX、CSV、DOC/DOCX、PDF、PPTX 和 TXT。JSON、源码、数据库和压缩包不适用。
 - 仓库内的目录必须已被 Git 忽略且没有跟踪文件。仓库外的输出目录只在能关联唯一开发项目或已核实本机对应关系时参与。归属不明、Git 状态异常、项目受保护或无法核对使用状态时不删除。
 - **日报图片，闲置超过 3 天**。按图片文件名识别，例如 `归还日报.png`、`项目日报_2026-12-17.png`、`项目日报_1217_归还预览.png`、`daily-report-20261217.jpg`。仅目录名带“日报”不会触发。名称含验收、回执等保护词时跳过，对账、结算等业务资料仍需人工核对。关键日报可在「一次性文件」中点「长期保留」。
 - **其他一次性文件，闲置超过 7 天**。包括明确预览图（如 `wide-preview.png`、`页面预览.png`）、输出根目录下的 `one-off/` 或 `一次性/`、具有 `一次性-`、`临时导出-`、`one-off-` 等指定前缀的输出，以及你逐个标记的文件。开发时优先使用已忽略的 `.tmp/one-off/`。

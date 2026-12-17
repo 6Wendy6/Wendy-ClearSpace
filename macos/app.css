@@ -42,3 +42,58 @@
 .warningInput:focus-within{border-color:var(--green);box-shadow:0 0 0 3px var(--light)}
 #warningField{min-width:0;flex:1;cursor:text;outline:none;background:transparent;border:none;font-size:28px;font-weight:600;font-variant-numeric:tabular-nums}
 #warningPresets{display:flex;gap:8px;flex-wrap:wrap}#warningPresets .btn[aria-pressed=true]{background:var(--light);color:#006856;border-color:#8dcfbb}#warningPreview{margin-top:16px}
+
+/* Project browser */
+.filesOpen{--side:248px;--pad:28px}
+.filesOpen aside{padding:17px 12px 12px}
+.filesOpen .side-title{margin:18px 14px 8px}
+.filesOpen nav button{padding:8px 12px;margin-bottom:2px}
+.filesOpen #help button{padding:7px 12px}
+.filesOpen .sidefoot{padding-top:8px}
+.filesOpen #auto{margin-bottom:9px}
+.filesOpen #device{padding-top:9px}
+#projectTree{display:flex;flex-direction:column;flex-shrink:0;margin-top:7px;border-top:1px solid #dbe4e6;padding-top:6px}
+.filesOpen #projectTree{flex:1;min-height:164px}
+.treeTitle,.folderLink,.groupHead{justify-content:flex-start;min-width:0}
+.treeTitle{padding:8px 12px;color:#3f5462;flex-shrink:0;font-weight:600}
+.treeTitle small,.folderLink small,.groupHead small{margin-left:auto;color:#607581;font-size:12px}
+.treeTitle[aria-expanded=true] svg,.caret[aria-expanded=true] svg{transform:rotate(90deg)}
+.branches{overflow:auto;overscroll-behavior:contain;padding:2px 0}
+.branch{display:flex;align-items:center;gap:1px;border-radius:8px;color:#435865;margin-bottom:1px}
+.caret{flex:none;width:22px;height:31px;color:#6a7e8a}
+.folderLink{flex:1;font-size:13px;padding:7px 9px 7px 0}
+.folderLink svg,.groupHead svg{flex-shrink:0;color:#248577}
+.branch:hover,.treeTitle:hover{background:#e4edef;border-radius:8px}
+.branch.chosen{background:#d5ebe5;color:#006957;font-weight:600}
+.crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:5px 8px;margin-top:22px;color:#69808b}
+.crumbs button{display:inline-block;max-width:100%;color:var(--green);font-size:13px}
+.crumbs button:last-of-type{color:var(--ink);font-weight:600}
+.crumbs button:hover{text-decoration:underline}
+#scopeSize{margin-left:auto;font-size:12px}
+.filesOpen .toolbar{margin:13px 0 10px}
+.filesOpen .policy-banner{padding:15px 19px}
+.filesOpen .outputHint{font-size:12px}
+.groupHead{width:100%;padding:11px 16px;background:#f3f8f8;color:#21584f;border-bottom:1px solid var(--line);font-weight:600}
+.row.outputRow{padding:0 12px 0 0;gap:4px;min-height:0}
+.outputRow:hover,.outputRow .project:hover{background:#f6faf9}
+.outputRow .project{flex:1;min-width:0;padding:13px 10px 13px 16px;gap:12px}
+.fileAction{width:32px;height:32px;border-radius:8px;color:#366d68}
+.fileAction:hover{color:var(--green);background:#dcefeb}
+.fileOptions{display:flex;gap:10px;margin:16px 0}
+.filesOpen dialog .buttons{flex-wrap:wrap}
+@media(max-width:980px){
+ .filesOpen{--side:213px;--pad:18px}
+ .outputRow .project{padding:12px 6px 12px 10px;gap:8px}
+ .row.outputRow{padding-right:7px;gap:1px}
+ .outputRow .icon{width:32px;height:32px}
+ .filesOpen .policy-banner h2{font-size:15px}
+ .filesOpen .policy-banner p{font-size:12px}
+ .filesOpen #sub{max-width:370px}
+}
+@media(max-height:680px){
+ .filesOpen .side-title,.filesOpen #device{display:none}
+ .filesOpen .brand{margin-bottom:9px}
+ .filesOpen aside{padding:9px 10px}
+ .filesOpen nav button,.filesOpen #help button{padding:5px 11px;margin:0}
+ .filesOpen #auto{margin:0}
+}

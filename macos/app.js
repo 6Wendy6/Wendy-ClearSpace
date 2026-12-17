@@ -1,6 +1,10 @@
 'use strict';
 const $=s=>document.querySelector(s);
 const icons={
+ eye:'M2 12Q12-4 22 12Q12 28 2 12ZM15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0',
+ download:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
+ photo:'M3 4h18v16H3zM3 17l5-5 4 4 4-6 5 7M8 8h.1',
+ table:'M4 4h16v16H4zM4 10h16M4 15h16M10 10v10',
  disk:'M4 4h16l2 10v5a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-5L4 4ZM2 14h20M6 17h.1M10 17h.1',
  home:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
  folder:'M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18',
@@ -21,7 +25,7 @@ const gb=n=>(n/1e9).toFixed(2);
 const short=p=>esc(p.replace(/^\/Users\/[^/]+/,'~'));
 const icon=(s,c='')=>'<span class="icon '+c+'">'+svg(s,21)+'</span>';
 const data={rules:[],groups:[],warnings:[],history:[],selected:new Set(),tab:0};
-const tabs=[['home','磁盘概览','查看真实可用空间与清理建议'],['folder','项目占用','按目录占用排序，可在访达中定位。共享空间可能重复统计。'],['auto','自动清理','只在本机运行，可随时关闭。'],['time','清理记录','保留最近 90 次清理记录，数据仅存于本机。'],['shield','项目规则','按项目管理自动清理范围，点击项目查看规则和保护项。'],['log','一次性文件','识别项目中的图片、Excel 表格和文档。只检查路径和文件属性。']];
+const tabs=[['home','磁盘概览','查看真实可用空间与清理建议'],['folder','项目占用','按目录占用排序，可在访达中定位。共享空间可能重复统计。'],['auto','自动清理','只在本机运行，可随时关闭。'],['time','清理记录','保留最近 90 次清理记录，数据仅存于本机。'],['shield','项目规则','按项目管理自动清理范围，点击项目查看规则和保护项。'],['log','一次性文件','按项目浏览输出目录，点击文件名查看详情或设置保留方式。']];
 const pending=new Map();let seq=0;
 function call(op,arg=null){return new Promise((resolve,reject)=>{let token=++seq;pending.set(token,{resolve,reject});window.webkit.messageHandlers.care.postMessage({op,arg,token})})}
 window.receive=(token,payload)=>{let c=pending.get(token);if(!c)return;pending.delete(token);payload.error?c.reject(Error(payload.error)):c.resolve(payload)};
@@ -228,47 +232,172 @@ function outputLabel(x){
  if(!x.old)return '保留期内';
  return x.automatic&&data.enabled?'下次自动清理':'可手动清理'
 }
+// Tree identity comes from the project group and full folder, never its display name.
+const browserState={expanded:new Set(),selected:'',collapsed:false,nodes:[],lookup:new Map()};
+function indexOutputs(items){
+ const tree=browserState;
+ tree.lookup.clear();tree.nodes=[];
+ function node(key,label,path,parent){
+  if(!tree.lookup.has(key)){
+   const n={key,label,path,parent,index:tree.nodes.length,children:[],ids:[]};
+   tree.lookup.set(key,n);tree.nodes.push(n);
+   if(parent)parent.children.push(n);
+  }
+  return tree.lookup.get(key)
+ }
+ const all=node('','全部项目','',null);
+ items.forEach((x,i)=>{
+  let n=node(x.projectID,x.project,x.root,all);
+  all.ids.push(i);n.ids.push(i);
+  const start=x.root.lastIndexOf('/');
+  let path=x.root.slice(0,start);
+  const parts=x.path.slice(start+1).split('/').slice(0,-1);
+  for(const part of parts){
+   path+='/'+part;
+   n=node(JSON.stringify([x.projectID,path]),part,path,n);
+   n.ids.push(i);
+  }
+ });
+ for(const n of tree.nodes){
+  // Different worktrees often have identically named output roots.
+  const names=new Map();
+  for(const child of n.children){
+   if(!names.has(child.label))names.set(child.label,[]);
+   names.get(child.label).push(child)
+  }
+  for(const siblings of names.values()){
+   if(siblings.length<2)continue;
+   const parents=siblings.map(child=>child.path.split('/').slice(0,-1));
+   for(let depth=1;;depth++){
+    const labels=parents.map(parts=>parts.slice(-depth).join('/'));
+    if(new Set(labels).size===labels.length||parents.every(parts=>depth>=parts.length)){
+     siblings.forEach((child,i)=>child.label+=' · '+labels[i].replace(/^\/Users\/[^/]+/,'~'));
+     break
+    }
+   }
+  }
+  n.children.sort((a,b)=>a.label.localeCompare(b.label,'zh-CN',{numeric:true}))
+ }
+ if(!tree.lookup.has(tree.selected))tree.selected='';
+ for(const key of tree.expanded)if(!tree.lookup.has(key))tree.expanded.delete(key)
+}
+function renderTree(){
+ const tree=browserState,el=$('#projectTree'),open=data.tab===5&&!tree.collapsed;
+ const top=el.querySelector('.branches')?.scrollTop||0;
+ function branch(n,depth){
+  const children=n.children.length>0,expanded=tree.expanded.has(n.key);
+  return '<div class="branch '+(tree.selected===n.key?'chosen':'')+'" style="padding-left:'+Math.min(13*depth,68)+'px">'+
+   (children?'<button class="caret" aria-label="'+(expanded?'折叠':'展开')+esc(n.label)+'" aria-expanded="'+expanded+'" data-do="outExpand" data-i="'+n.index+'">'+svg('right',13)+'</button>':'<span class="caret"></span>')+
+   '<button class="folderLink" data-do="outFolder" data-i="'+n.index+'" title="'+esc(n.label)+'　'+short(n.path)+'" aria-current="'+(tree.selected===n.key)+'">'+svg(n.parent?'folder':'home',16)+'<span class="clip">'+esc(n.label)+'</span><small>'+n.ids.length+'</small></button></div>'+
+   (expanded?n.children.map(child=>branch(child,depth+1)).join(''):'')
+ }
+ const root=tree.nodes[0];
+ el.innerHTML='<button class="treeTitle" data-do="outTree" aria-expanded="'+open+'">'+svg('right',14)+'项目'+(root?'<small>'+root.children.length+'</small>':'')+'</button>'+
+ (open?'<div class="branches">'+(root?branch(root,0)+root.children.map(n=>branch(n,0)).join(''):'正在读取…')+'</div>':'');
+ if(open)el.querySelector('.branches').scrollTop=top
+}
+function folderAction(op,i){
+ const tree=browserState;
+ if(op==='outTree'){
+  if(data.tab!==5){tree.collapsed=false;return action('tab',5)}
+  tree.collapsed=!tree.collapsed;renderTree();return
+ }
+ const n=tree.nodes[i];
+ if(!n)return;
+ if(op==='outExpand'){
+  if(tree.expanded.has(n.key))tree.expanded.delete(n.key);else tree.expanded.add(n.key);
+  renderTree();return
+ }
+ tree.selected=n.key;tree.collapsed=false;
+ for(let parent=n;parent?.parent;parent=parent.parent)tree.expanded.add(parent.key);
+ outputPage();window.scrollTo(0,0);
+ $('#projectTree .chosen')?.scrollIntoView({block:'nearest'})
+}
+function breadcrumbs(n){
+ const links=[];
+ for(let p=n;p;p=p.parent)links.unshift('<button class="clip" title="'+esc(p.label)+'" data-do="outFolder" data-i="'+p.index+'">'+esc(p.label)+'</button>');
+ return '<div class="crumbs">'+links.join(svg('right',13))+'<span id="scopeSize"></span></div>'
+}
+function fileButtons(x,i,detail=false){
+ const button=(op,symbol,label)=>'<button class="'+(detail?'btn':'fileAction')+'" data-do="'+op+'" data-i="'+i+'" title="'+label+'" aria-label="'+label+' '+esc(x.name)+'">'+svg(symbol,17)+(detail?label:'')+'</button>';
+ return x.offline?button('outFetch','download','从 iCloud 下载'):button('outPreview','eye','预览')+button('outSave','download','下载副本')
+}
 function outputList(){
  const q=data.outputSearch?.trim().toLowerCase()||'',filter=data.outputFilter||'';
- const list=data.outputs.items;
- $('#outputRows').innerHTML=list.map((x,i)=>{
-  if(![x.path,x.project,x.type,x.why].join(' ').toLowerCase().includes(q))return '';
-  if(filter&&!(filter==='ready'?x.ready:x.kind===filter))return '';
+ const tree=browserState,scope=tree.lookup.get(tree.selected),groups=new Map();
+ let count=0,bytes=0;
+ for(const i of scope.ids){
+  const x=data.outputs.items[i];
+  if(q&&![x.path,x.project,x.type,x.why].join(' ').toLowerCase().includes(q))continue;
+  if(filter&&!(filter==='ready'?x.ready:x.kind===filter))continue;
+  count++;bytes+=x.size;
+  if(!groups.has(x.projectID))groups.set(x.projectID,[]);
   const age=x.age?'闲置 '+x.age+' 天':'最近 24 小时';
-  return '<button class="row project" data-do="outInfo" data-i="'+i+'">'+icon(x.kind==='protected'||x.kind==='keep'?'shield':x.type==='图片'?'chart':'log',x.kind==='review'?'gold':x.kind==='once'?'':'blue')+
-  '<div class="info"><b class="clip" title="'+esc(x.name)+'">'+esc(x.name)+'</b><p class="clip">'+esc(x.project)+' · '+esc(x.type)+(x.kind==='once'?' · '+x.days+' 天':'')+' · '+esc(x.busy||x.why)+'</p></div><div class="size"><span class="tag '+(x.kind==='once'?'':'grey')+'">'+outputLabel(x)+'</span><p>'+age+' · '+size(x.size)+'</p></div>'+svg('right',16)+'</button>'
+  const type=x.type==='图片'?'photo':x.type==='表格'?'table':'log';
+  const parent=x.path.slice(0,-x.name.length-1);
+  const folder=parent.slice(x.root.lastIndexOf('/')+1);
+  groups.get(x.projectID).push('<div class="row outputRow"><button class="project" data-do="outInfo" data-i="'+i+'" title="'+short(x.path)+'">'+
+   icon(type,type==='photo'?'blue':type==='table'?'':'gold')+
+   '<div class="info"><b class="clip">'+esc(x.name)+'</b><p class="clip">'+esc(folder)+' · '+esc(x.offline?'等待下载':x.busy||x.why)+'</p></div><div class="size"><span class="tag '+(x.kind==='once'?'':'grey')+'">'+outputLabel(x)+'</span><p>'+age+' · '+size(x.size)+'</p></div></button>'+fileButtons(x,i)+'</div>')
+ }
+ $('#scopeSize').textContent=count+' 个文件 · '+size(bytes);
+ $('#outputRows').innerHTML=Array.from(groups,([id,rows])=>{
+  const n=tree.lookup.get(id);
+  return (scope.parent?'':'<button class="groupHead" data-do="outFolder" data-i="'+n.index+'">'+svg('folder',16)+'<span class="clip">'+esc(n.label)+'</span><small>'+rows.length+'</small>'+svg('right',13)+'</button>')+rows.join('')
  }).join('')||'<div class="block">当前没有符合筛选条件的文件</div>'
 }
 function outputPage(){
  const el=$('#secondary'),r=data.outputs;
  if(!r||data.fetchingOutputs){el.innerHTML='<div class="panel busy">'+svg('scan',24,'spin')+'正在核对输出目录和文件时间…</div>';return}
- const list=r.items,ready=list.filter(x=>x.ready);
- el.innerHTML='<div class="policy-banner"><div><h2>日报图 3 天 · 其他一次性文件 7 天</h2><p>一次性文件规则'+(r.enabled?'已开启':'已关闭')+' · 每日任务'+(data.enabled?'已开启':'已关闭')+' · 当前到期 '+ready.length+' 个</p></div><button class="btn" data-do="outSwitch">'+(r.enabled?'关闭此规则':'开启此规则')+'</button></div>'+
- '<div class="toolbar"><input class="filter" id="outputSearch" aria-label="搜索文件" placeholder="搜索项目、文件名、表格或图片"><select id="outputFilter" aria-label="文件状态"><option value="">全部 '+list.length+' 个</option>'+Object.entries(outputKinds).map(([k,t])=>'<option value="'+k+'">'+t+' · '+list.filter(x=>x.kind===k).length+'</option>').join('')+'<option value="ready">已到期 · '+ready.length+'</option></select><button class="text" data-do="plan">预览下次清理</button></div>'+
- '<p class="outputHint">按文件名识别日报图。点开文件可标记一次性或长期保留。待确认文件不会删除。自动清理还需项目允许、每日任务与此规则均已开启。</p>'+
+ renderTree();
+ const scope=browserState.lookup.get(browserState.selected);
+ const list=scope.ids.map(i=>r.items[i]),ready=list.filter(x=>x.ready);
+ el.innerHTML='<div class="policy-banner"><div><h2>日报图 3 天 · 其他一次性文件 7 天</h2><p>一次性文件规则'+(r.enabled?'已开启':'已关闭')+' · 每日任务'+(data.enabled?'已开启':'已关闭')+' · 全部项目到期 '+r.items.filter(x=>x.ready).length+' 个</p></div><button class="btn" data-do="outSwitch">'+(r.enabled?'关闭此规则':'开启此规则')+'</button></div>'+
+ breadcrumbs(scope)+'<div class="toolbar"><input class="filter" id="outputSearch" aria-label="搜索文件" placeholder="在当前范围搜索文件、路径或类型"><select id="outputFilter" aria-label="文件状态"><option value="">全部 '+list.length+' 个</option>'+Object.entries(outputKinds).map(([k,t])=>'<option value="'+k+'">'+t+' · '+list.filter(x=>x.kind===k).length+'</option>').join('')+'<option value="ready">已到期 · '+ready.length+'</option></select><button class="text" data-do="plan">预览下次清理</button></div>'+
+ '<p class="outputHint">眼睛图标可预览，向下箭头可下载。待确认和受保护的文件不会清理。</p>'+
  (r.warnings.length?'<p class="warn">'+esc(r.warnings.join(' · '))+'</p>':'')+'<div class="panel" id="outputRows"></div>';
  $('#outputSearch').value=data.outputSearch||'';$('#outputFilter').value=data.outputFilter||'';
  $('#outputSearch').oninput=e=>{data.outputSearch=e.target.value;outputList()};
  $('#outputFilter').onchange=e=>{data.outputFilter=e.target.value;outputList()};
  outputList()
 }
-async function loadOutputs(){
+async function loadOutputs(quiet=false){
  if(data.fetchingOutputs)return;
- data.fetchingOutputs=true;controls();if(data.tab===5)outputPage();
- try{data.outputs=await call('outputs')}
- catch(e){data.outputs=null;if(data.tab===5)$('#secondary').textContent=e.message;info(e.message)}
+ data.fetchingOutputs=true;controls();if(!quiet&&data.tab===5)outputPage();
+ try{data.outputs=await call('outputs');indexOutputs(data.outputs.items)}
+ catch(e){data.outputs=null;indexOutputs([]);renderTree();if(data.tab===5)$('#secondary').textContent=e.message;info(e.message)}
  finally{data.fetchingOutputs=false;controls();if(data.tab===5&&data.outputs)outputPage()}
 }
-function outputDetail(x){
+function outputDetail(x,i){
  data.currentOutput=x;
  const keep=x.kind!=='protected'&&x.kind!=='keep',once=x.kind==='review';
  modal(esc(x.name),'<p class="path">'+short(x.path)+'</p><div class="note"><b>'+outputLabel(x)+' · '+esc(x.project)+' · '+size(x.size)+'</b><br>'+esc(x.why)+'<br>项目规则 · '+modes[x.mode]+'　闲置 '+x.age+' 天'+(x.busy?'<br>'+esc(x.busy):'')+'</div>'+
- '<p>最后访问、修改或属性变化都会重新计时。'+(keep?'一次性文件闲置超过 '+x.days+' 天且符合项目设置时可被永久清理。':'当前文件不会清理。')+'</p>',
+ '<div class="fileOptions">'+fileButtons(x,i,true)+'</div><p>最后访问、修改或属性变化都会重新计时。'+(keep?'一次性文件闲置超过 '+x.days+' 天且符合项目设置时可被永久清理。':'当前文件不会清理。')+'</p>',
  '<button data-do="outFind" class="btn">访达</button>'+(x.marked&&x.kind!=='protected'?'<button data-do="outReset" class="btn">恢复识别</button>':'')+(keep?'<button data-do="outKeep" class="btn">长期保留</button>':'')+(once?'<button data-do="outMark" class="primary">标为一次性</button>':''))
 }
 async function outputAction(op,i){
  if(data.working||data.fetchingOutputs)return;
- if(op==='outInfo')return outputDetail(data.outputs.items[i]);
+ if(['outTree','outExpand','outFolder'].includes(op))return folderAction(op,i);
+ if(op==='outInfo')return outputDetail(data.outputs.items[i],i);
+ const fileOp={outPreview:'outputPreview',outSave:'outputSave',outFetch:'outputFetch'}[op];
+ if(fileOp){
+  const item=data.outputs.items[i],dialog=$('dialog'),details=dialog.open;
+  data.working=true;controls();
+  try{
+   const result=await call(fileOp,item.id);
+   if(result.cancelled)return;
+   if(result.fetching){info('已请求下载，完成后请刷新列表。');return}
+   if(details)dialog.close();
+   if(result.saved)info('已保存到 '+result.saved);
+   await loadOutputs(true);
+   if(details&&data.tab===5&&data.outputs){
+    const next=data.outputs.items.findIndex(x=>x.path===item.path&&x.fingerprint===item.fingerprint);
+    if(next>=0)outputDetail(data.outputs.items[next],next)
+   }
+  }catch(e){if(details)dialog.close();info(e.message)}
+  finally{data.working=false;controls()}
+  return
+ }
  const x=data.currentOutput;
  if(op==='outFind')return window.webkit.messageHandlers.care.postMessage({op:'finder',arg:x.path,token:0});
  if(op==='outSwitch'&&!data.outputs.enabled)return modal('开启一次性文件规则？','<p>每日计划会永久删除闲置超过 3 天的日报图片和超过 7 天的其他一次性文件。此操作不会开启每日任务总开关。待确认与受保护文件会保留。</p>','<button data-do="outEnable" class="primary">开启此规则</button>');
@@ -286,6 +415,7 @@ function render(){
  $('#home').hidden=t!==0;$('footer').hidden=t!==0;sec.hidden=t===0;
  $('h1').textContent=tabs[t][1];$('#sub').textContent=tabs[t][2];
  $('nav').innerHTML=tabs.map(([s,name],i)=>'<button data-do="tab" data-i="'+i+'" class="'+(i===t?'on':'')+'">'+svg(s,19)+name+'</button>').join('');
+ document.body.classList.toggle('filesOpen',t===5);renderTree();
  $('#auto').innerHTML='<span class="dot '+(data.enabled?'live':'')+'"></span>'+(data.enabled?'自动清理 · 每天 10:30':'自动清理已关闭');
  hero();list();
  if(t===1){
@@ -321,7 +451,7 @@ async function action(op,i){
   const result=await call('copyRules');$('#copyResult').textContent=result.copied?'已复制，可粘贴到项目约定中':'未复制，请手动选择文字'
  }
  if(op==='close')$('dialog').close();
- if(op==='tab'){data.tab=i;window.scrollTo(0,0);if(i===1)usage();else render();if(i===4)loadProjects();if(i===5)loadOutputs()}
+ if(op==='tab'){if(i===5)browserState.collapsed=false;data.tab=i;window.scrollTo(0,0);if(i===1)usage();else render();if(i===4)loadProjects();if(i===5)loadOutputs()}
  if(op==='detail')details(i);
  if(op==='locate'&&data.tab===1&&data.rows[i].paths?.length>1){
   data.locations=data.rows[i].paths;

@@ -395,6 +395,36 @@ class Cleanup(unittest.TestCase):
         self.assertEqual(self.candidates(),{'outputs/preview.jpg'})
         self.assertEqual(e.cmd(['git','-C',repo,'add','-f','outputs/preview.jpg']).returncode,0)
         self.assertFalse(self.candidates(False))
+    def test_browse_only_files_cannot_be_marked_or_deleted(self):
+        repo=self.repo()
+        self.put(repo,'.tmp/one-off/调试结果.json','.tmp/one-off/说明.md',
+                 '.tmp/one-off/access.private.json','.tmp/one-off/secret.json')
+        e.output_preference('schedule','on')
+        rows=e.output_report()['items']
+        self.assertEqual({x['name'] for x in rows},{'调试结果.json','说明.md'})
+        for row in rows:
+            self.assertTrue(row['kind']=='protected' and not row['ready'])
+            self.assertRaises(ValueError,e.output_preference,row['id'],'once')
+        self.assertFalse(self.candidates(False))
+        self.assertFalse(self.candidates())
+    def test_output_browser_identity(self):
+        a=self.repo('first/source')
+        b=self.repo('second/source')
+        c=self.repo('unrelated/source')
+        self.origin(a,'git@github.com:Org/Team.git')
+        self.origin(b,'https://github.com/Org/Team')
+        self.origin(c,'https://github.com/Other/Team')
+        for repo in (a,b,c):self.put(repo,'.tmp/子目录/预览.png')
+        rows={r['root']:r for r in e.output_report()['items']}
+        first,second,other=[rows[str(p/'.tmp')] for p in (a,b,c)]
+        self.assertEqual(first['projectID'],second['projectID'])
+        self.assertNotEqual(first['projectID'],other['projectID'])
+        path=Path(first['path'])
+        self.assertEqual(first['fingerprint'],':'.join(map(str,e.ident(path.stat())[:-1])))
+        path.write_text('replaced')
+        new=next(x for x in e.output_report()['items'] if x['path']==first['path'])
+        self.assertNotEqual(first['fingerprint'],new['fingerprint'])
+
     def test_output_workspace(self):
         top=self.base/'Documents/ChatGPT'
         project=top/'项目'
