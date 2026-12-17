@@ -228,8 +228,9 @@ func addLine(id int, text string) {
 func showPage(n int) {
 	page = n
 	for i := 50; i < 54; i++ {
-		visible(i, i == 50+n)
+		visible(i, !confirming && i == 50+n)
 	}
+	visible(54, confirming)
 	for i := 60; i <= 69; i++ {
 		visible(i, false)
 	}
@@ -243,7 +244,11 @@ func showPage(n int) {
 		visible(61, false)
 		set(60, "确认永久删除")
 		set(62, "取消")
-		set(4, "请核对下方全部路径。确认后会永久删除清单中的所有文件。")
+		var sum uint64
+		for _, f := range targets {
+			sum += f.Stamp.Size
+		}
+		set(4, fmt.Sprintf("已选 %d 个文件，共 %s。请滚动核对全部路径，确认后将永久删除。", len(targets), size(sum)))
 		return
 	}
 	set(60, "核对已选文件")
@@ -396,17 +401,25 @@ func command(id int, notice uintptr) {
 			}
 			return
 		}
+		if int(msg(views[50], 0x18b, 0, 0)) != len(report.Files) {
+			dialog("无法核对", "列表不完整，请重新扫描。", false)
+			return
+		}
 		targets = selection()
 		if len(targets) == 0 {
 			dialog("还未选择", "请先点击要清理的文件。", false)
 			return
 		}
-		confirming = true
-		msg(views[50], 0x184, 0, 0)
+		msg(views[54], 0x184, 0, 0)
 		for _, f := range targets {
-			addLine(50, "  "+f.Path)
+			addLine(54, "  "+f.Path)
 		}
-		enable(50, false)
+		if int(msg(views[54], 0x18b, 0, 0)) != len(targets) {
+			targets = nil
+			dialog("无法核对", "路径未能全部显示，本次清理已取消。", false)
+			return
+		}
+		confirming = true
 		enable(70, false)
 		enable(71, false)
 		showPage(0)
@@ -511,6 +524,9 @@ func layout() {
 		control(i, "LISTBOX", "", style, 22, 224, 876, 274, normal)
 		msg(views[i], 0x194, px(4000), 0)
 	}
+	// LBS_NOSEL keeps the confirmation list read-only but scrollable.
+	control(54, "LISTBOX", "", 0xb14181, 22, 224, 876, 274, normal)
+	msg(views[54], 0x194, px(4000), 0)
 	btn(60, "核对已选文件", 22, 512, 165)
 	btn(61, "长期保留", 199, 512, 147)
 	btn(62, "取消选择", 358, 512, 147)
@@ -634,7 +650,7 @@ func main() {
 	if call("RegisterClassW", uintptr(unsafe.Pointer(&cls))) == 0 {
 		panic("注册失败")
 	}
-	win = call("CreateWindowExW", 0, ptr(cls.Class), ptr(wide("Wendy ClearSpace   ·   空间管家     /     Windows 预览版 1.0")), 0x02ca0000, 0x80000000, 0, px(936), px(664), 0, 0, instance, 0)
+	win = call("CreateWindowExW", 0, ptr(cls.Class), ptr(wide("Wendy ClearSpace   ·   空间管家     /     Windows 预览版 1.0.1")), 0x02ca0000, 0x80000000, 0, px(936), px(664), 0, 0, instance, 0)
 	if win == 0 {
 		panic("创建窗口失败")
 	}
@@ -650,6 +666,23 @@ func main() {
 		command(10, 0)
 		if mini || page != 0 {
 			os.Exit(4)
+		}
+		for i := 0; i < 50; i++ {
+			report.Files = append(report.Files, File{Path: fmt.Sprintf("example-%d.png", i)})
+		}
+		render()
+		msg(views[50], 0x185, 1, ^uintptr(0))
+		if len(selection()) != 50 {
+			os.Exit(5)
+		}
+		command(60, 0)
+		msg(views[54], 0x197, 24, 0)
+		if !confirming || len(targets) != 50 || msg(views[54], 0x18e, 0, 0) == 0 {
+			os.Exit(6)
+		}
+		command(62, 0)
+		if confirming || len(targets) != 0 || len(selection()) != 0 {
+			os.Exit(7)
 		}
 		call("DestroyWindow", win)
 		return

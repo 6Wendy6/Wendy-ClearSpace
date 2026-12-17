@@ -1,4 +1,4 @@
-# Wendy ClearSpace ｜ Windows 1.0 预览版
+# Wendy ClearSpace ｜ Windows 1.0.1 预览版
 
 适用于 Windows 10 / 11 x64。本机运行，使用 Windows 原生窗口。无需安装 Go、Python 或额外运行库。程序未做代码签名，可能触发 Windows 安全提示。请保留系统保护，先核对来源和摘要。企业设备按组织要求安装。
 
@@ -41,4 +41,4 @@ go build -buildvcs=false -trimpath -ldflags="-H windowsgui -s -w -buildid=" -o .
 Start-Process ..\.tmp\Wendy-ClearSpace.exe -ArgumentList '--smoke-test' -Wait -PassThru
 ```
 
-启动测试创建原生窗口控件、读取磁盘容量、切换小卡片并退出，不扫描个人项目或执行清理。返回码 0 表示通过。
+启动测试创建原生窗口控件、读取磁盘容量、切换小卡片，用 50 条模拟路径测试清单滚动与取消，再退出，不扫描个人项目或执行清理。返回码 0 表示通过。
