@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>空间管家</title><link rel="stylesheet" href="app.css"></head>
+<body>
+<aside>
+ <div class="brand"><span id="logo"></span>空间管家</div>
+ <div class="side-title">工作区</div><nav></nav>
+ <div id="help"></div>
+ <div class="sidefoot"><div id="auto"></div><div id="device"></div></div>
+</aside>
+<main>
+<header><div><h1></h1><p id="sub"></p></div><button class="btn" id="refresh"></button></header>
+<div id="home">
+<section class="hero" id="hero"></section>
+<div class="line"><h2>清理建议</h2><span id="scaninfo"></span><button id="selectall"></button></div>
+<div class="panel" id="groups"></div>
+<div id="notice"></div><div id="last"></div>
+</div>
+<div id="secondary"></div>
+</main>
+<footer><span id="chosen"></span><button id="clear" class="primary" disabled>查看并清理</button></footer>
+<dialog><div id="dialogbody"></div></dialog>
+<div id="toast" hidden></div>
+<dialog id="coach" aria-label="清理向导"></dialog>
+<script src="coach.js"></script><script src="app.js"></script></body></html>
