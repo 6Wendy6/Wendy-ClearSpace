@@ -1,0 +1,40 @@
+name: Windows checks
+on:
+  push:
+    paths: ['windows/**', '.github/workflows/windows.yml']
+  pull_request:
+    paths: ['windows/**', '.github/workflows/windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.0'
+          cache: false
+      - name: Test Windows filesystem protections and launch the desktop UI
+        working-directory: windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $work = Join-Path $env:GITHUB_WORKSPACE ".tmp"
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          $env:TEMP = $env:TMP = $work
+          $env:CGO_ENABLED = "0"
+          go vet ./...
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          go test -v -count=1 ./...
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $exe = Join-Path $work "Wendy-ClearSpace.exe"
+          go build -buildvcs=false -trimpath -ldflags="-H windowsgui -s -w -buildid=" -o $exe .
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $p = Start-Process -FilePath $exe -ArgumentList "--smoke-test" -PassThru
+          if (-not $p.WaitForExit(30000) -or $p.ExitCode -ne 0) { throw "Windows UI smoke test failed" }
+          Get-FileHash $exe -Algorithm SHA256
