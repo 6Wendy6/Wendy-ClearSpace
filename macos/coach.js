@@ -22,7 +22,7 @@ function fileRows(g){
 }
 async function openCoach(){
  const d=$('#coach');
- if(d.open||data.working||data.scanning){info('扫描或操作尚未结束，请稍候');return}
+ if(d.open||data.working){info('操作尚未结束，请稍候');return}
  const picked=new Set();
  let phase='scan',groups=[],approved=[];
  d.innerHTML='<div class="coachTop"><div class="flex">'+icon('auto')+'<div><h2>清理向导</h2><p>本机问答 · 只读扫描 · 由你确认</p></div></div><button class="btn" id="leave">结束向导</button></div>'+

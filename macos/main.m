@@ -31,6 +31,8 @@ static NSDictionary *RunEngine(NSArray *args) {
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender {return !self.card.isVisible;}
 - (void)openWindow:(id)sender {
  if(!self.web.URL&&!self.web.loading)[self.web loadFileURL:self.page allowingReadAccessToURL:self.page.URLByDeletingLastPathComponent];
+ else if(!self.window.isVisible && !self.window.isMiniaturized && !self.web.loading && !self.warningRequested)
+  [self.web evaluateJavaScript:@"window.reopenOverview?.()" completionHandler:nil];
  if(self.window.isMiniaturized)[self.window deminiaturize:nil];
  [NSApp unhide:nil];[self.window makeKeyAndOrderFront:nil];
  [NSApp activateIgnoringOtherApps:YES];[self refreshSpace:nil];

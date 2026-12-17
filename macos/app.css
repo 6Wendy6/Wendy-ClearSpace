@@ -44,20 +44,19 @@
 #warningPresets{display:flex;gap:8px;flex-wrap:wrap}#warningPresets .btn[aria-pressed=true]{background:var(--light);color:#006856;border-color:#8dcfbb}#warningPreview{margin-top:16px}
 
 /* Project browser */
-.filesOpen{--side:248px;--pad:28px}
-.filesOpen aside{padding:17px 12px 12px}
-.filesOpen .side-title{margin:18px 14px 8px}
-.filesOpen nav button{padding:8px 12px;margin-bottom:2px}
-.filesOpen #help button{padding:7px 12px}
-.filesOpen .sidefoot{padding-top:8px}
-.filesOpen #auto{margin-bottom:9px}
-.filesOpen #device{padding-top:9px}
-#projectTree{display:flex;flex-direction:column;flex-shrink:0;margin-top:7px;border-top:1px solid #dbe4e6;padding-top:6px}
-.filesOpen #projectTree{flex:1;min-height:164px}
+/* Keep workspace navigation fixed while browsing folders in a second column. */
+.filesOpen{--tree:clamp(186px,20vw,276px);--pad:clamp(16px,2vw,30px)}
+.filesOpen main{margin-left:calc(var(--side) + var(--tree))}
+.filesOpen.treeClosed{--tree:40px}
+#projectTree{display:flex;flex-direction:column;position:fixed;inset:0 auto 0 var(--side);width:var(--tree);background:#f7f9fa;border-right:1px solid #dfe6e9;padding:25px 9px 12px}
+.treeClosed #projectTree{padding-inline:3px}
+.treeClosed #projectTree .treeTitle{padding-inline:0;justify-content:center}
 .treeTitle,.folderLink,.groupHead{justify-content:flex-start;min-width:0}
-.treeTitle{padding:8px 12px;color:#3f5462;flex-shrink:0;font-weight:600}
+.treeTitle{padding:9px 10px 9px 13px;color:#263e49;flex-shrink:0;font-weight:600;font-size:16px;margin-bottom:10px}
+.treeTitle[aria-expanded=true] svg{transform:rotate(180deg);color:#58747b}
+.branches .branch:first-child{margin-bottom:8px}
 .treeTitle small,.folderLink small,.groupHead small{margin-left:auto;color:#607581;font-size:12px}
-.treeTitle[aria-expanded=true] svg,.caret[aria-expanded=true] svg{transform:rotate(90deg)}
+.caret[aria-expanded=true] svg{transform:rotate(90deg)}
 .branches{overflow:auto;overscroll-behavior:contain;padding:2px 0}
 .branch{display:flex;align-items:center;gap:1px;border-radius:8px;color:#435865;margin-bottom:1px}
 .caret{flex:none;width:22px;height:31px;color:#6a7e8a}
@@ -82,7 +81,18 @@
 .fileOptions{display:flex;gap:10px;margin:16px 0}
 .filesOpen dialog .buttons{flex-wrap:wrap}
 @media(max-width:980px){
- .filesOpen{--side:213px;--pad:18px}
+ .filesOpen{--pad:14px}
+ #projectTree{padding-inline:5px}
+ .folderLink{gap:5px;padding-right:6px}
+ .filesOpen #refresh{flex-shrink:0;padding-inline:10px}
+ .filesOpen .policy-banner{padding:13px 14px;gap:8px}
+ .filesOpen .policy-banner .btn{padding-inline:9px}
+ .sidefoot{padding-inline:2px}
+ #auto{gap:5px;font-size:11px}
+ .filesOpen .toolbar{gap:7px}
+ .filesOpen .toolbar select{padding:9px 5px}
+ .filesOpen .toolbar .filter{width:0}
+ .filesOpen .toolbar .text{white-space:nowrap}
  .outputRow .project{padding:12px 6px 12px 10px;gap:8px}
  .row.outputRow{padding-right:7px;gap:1px}
  .outputRow .icon{width:32px;height:32px}
@@ -90,10 +100,16 @@
  .filesOpen .policy-banner p{font-size:12px}
  .filesOpen #sub{max-width:370px}
 }
-@media(max-height:680px){
- .filesOpen .side-title,.filesOpen #device{display:none}
- .filesOpen .brand{margin-bottom:9px}
- .filesOpen aside{padding:9px 10px}
- .filesOpen nav button,.filesOpen #help button{padding:5px 11px;margin:0}
- .filesOpen #auto{margin:0}
+@media(max-height:740px){
+ aside{padding:16px 12px 12px}
+ .side-title{margin:18px 14px 8px}
+ nav button{padding:9px 12px;margin-bottom:2px}
+ #help button{padding:7px 12px}
+ .sidefoot{padding-top:8px}
+ #auto{margin-bottom:9px}
+ #device{padding-top:9px}
+}
+@media(max-height:600px){
+ .side-title{margin:11px 14px 6px}
+ nav button{padding-block:7px}
 }

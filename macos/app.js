@@ -1,6 +1,7 @@
 'use strict';
 const $=s=>document.querySelector(s);
 const icons={
+ compass:'M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0ZM16.5 7.5l-2.9 6.1-6.1 2.9 2.9-6.1z',
  eye:'M2 12Q12-4 22 12Q12 28 2 12ZM15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0',
  download:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
  photo:'M3 4h18v16H3zM3 17l5-5 4 4 4-6 5 7M8 8h.1',
@@ -25,7 +26,7 @@ const gb=n=>(n/1e9).toFixed(2);
 const short=p=>esc(p.replace(/^\/Users\/[^/]+/,'~'));
 const icon=(s,c='')=>'<span class="icon '+c+'">'+svg(s,21)+'</span>';
 const data={rules:[],groups:[],warnings:[],history:[],selected:new Set(),tab:0};
-const tabs=[['home','磁盘概览','查看真实可用空间与清理建议'],['folder','项目占用','按目录占用排序，可在访达中定位。共享空间可能重复统计。'],['auto','自动清理','只在本机运行，可随时关闭。'],['time','清理记录','保留最近 90 次清理记录，数据仅存于本机。'],['shield','项目规则','按项目管理自动清理范围，点击项目查看规则和保护项。'],['log','一次性文件','按项目浏览输出目录，点击文件名查看详情或设置保留方式。']];
+const tabs=[['home','磁盘概览','查看真实可用空间与清理建议'],['folder','项目占用','按目录占用排序，可在访达中定位。共享空间可能重复统计。'],['auto','自动清理','只在本机运行，可随时关闭。'],['time','清理记录','保留最近 90 次清理记录，数据仅存于本机。'],['shield','项目规则','按项目管理自动清理范围，点击项目查看规则和保护项。'],['log','一次性文件','选择项目或文件夹，点击文件名查看详情。']];
 const pending=new Map();let seq=0;
 function call(op,arg=null){return new Promise((resolve,reject)=>{let token=++seq;pending.set(token,{resolve,reject});window.webkit.messageHandlers.care.postMessage({op,arg,token})})}
 window.receive=(token,payload)=>{let c=pending.get(token);if(!c)return;pending.delete(token);payload.error?c.reject(Error(payload.error)):c.resolve(payload)};
@@ -282,24 +283,28 @@ function indexOutputs(items){
  for(const key of tree.expanded)if(!tree.lookup.has(key))tree.expanded.delete(key)
 }
 function renderTree(){
- const tree=browserState,el=$('#projectTree'),open=data.tab===5&&!tree.collapsed;
+ const tree=browserState,el=$('#projectTree'),open=!tree.collapsed;
+ el.hidden=data.tab!==5;
+ document.body.classList.toggle('treeClosed',!el.hidden&&tree.collapsed);
+ if(el.hidden)return;
  const top=el.querySelector('.branches')?.scrollTop||0;
  function branch(n,depth){
-  const children=n.children.length>0,expanded=tree.expanded.has(n.key);
+  const children=n.parent&&n.children.length>0,expanded=tree.expanded.has(n.key);
   return '<div class="branch '+(tree.selected===n.key?'chosen':'')+'" style="padding-left:'+Math.min(13*depth,68)+'px">'+
    (children?'<button class="caret" aria-label="'+(expanded?'折叠':'展开')+esc(n.label)+'" aria-expanded="'+expanded+'" data-do="outExpand" data-i="'+n.index+'">'+svg('right',13)+'</button>':'<span class="caret"></span>')+
    '<button class="folderLink" data-do="outFolder" data-i="'+n.index+'" title="'+esc(n.label)+'　'+short(n.path)+'" aria-current="'+(tree.selected===n.key)+'">'+svg(n.parent?'folder':'home',16)+'<span class="clip">'+esc(n.label)+'</span><small>'+n.ids.length+'</small></button></div>'+
    (expanded?n.children.map(child=>branch(child,depth+1)).join(''):'')
  }
  const root=tree.nodes[0];
- el.innerHTML='<button class="treeTitle" data-do="outTree" aria-expanded="'+open+'">'+svg('right',14)+'项目'+(root?'<small>'+root.children.length+'</small>':'')+'</button>'+
+ const toggle=open?'收起项目栏':'展开项目栏';
+ el.innerHTML='<button class="treeTitle" data-do="outTree" aria-label="'+toggle+'" title="'+toggle+'" aria-expanded="'+open+'">'+
+ (open?'项目'+(root?'<small>'+root.children.length+'</small>':''):'')+svg('right',16)+'</button>'+
  (open?'<div class="branches">'+(root?branch(root,0)+root.children.map(n=>branch(n,0)).join(''):'正在读取…')+'</div>':'');
  if(open)el.querySelector('.branches').scrollTop=top
 }
 function folderAction(op,i){
  const tree=browserState;
  if(op==='outTree'){
-  if(data.tab!==5){tree.collapsed=false;return action('tab',5)}
   tree.collapsed=!tree.collapsed;renderTree();return
  }
  const n=tree.nodes[i];
@@ -414,7 +419,8 @@ function render(){
  const t=data.tab,sec=$('#secondary');
  $('#home').hidden=t!==0;$('footer').hidden=t!==0;sec.hidden=t===0;
  $('h1').textContent=tabs[t][1];$('#sub').textContent=tabs[t][2];
- $('nav').innerHTML=tabs.map(([s,name],i)=>'<button data-do="tab" data-i="'+i+'" class="'+(i===t?'on':'')+'">'+svg(s,19)+name+'</button>').join('');
+ $('nav').innerHTML='<button data-do="coach" aria-haspopup="dialog">'+svg('compass',19)+'清理向导</button>'+
+  tabs.map(([s,name],i)=>'<button data-do="tab" data-i="'+i+'" class="'+(i===t?'on':'')+'">'+svg(s,19)+name+'</button>').join('');
  document.body.classList.toggle('filesOpen',t===5);renderTree();
  $('#auto').innerHTML='<span class="dot '+(data.enabled?'live':'')+'"></span>'+(data.enabled?'自动清理 · 每天 10:30':'自动清理已关闭');
  hero();list();
@@ -427,8 +433,14 @@ function render(){
  if(t===5)outputPage();
  if(t===3)sec.innerHTML='<div class="panel">'+(data.history.map((row,i)=>'<div class="row">'+icon(row.auto?'auto':'time',row.auto?'':'blue')+'<div class="info"><b>'+(row.auto?'自动清理':'手动清理')+' · '+row.count+' 个文件</b><p>'+esc(row.at)+'</p></div><div class="size"><strong class="'+(row.delta>0?'good':'')+'">'+delta(row)+'</strong><p>可用 '+gb(row.after)+' GB</p></div><button data-do="record" data-i="'+i+'" class="plain">'+svg('right')+'</button></div>').join('')||'<div class="busy">'+icon('time','blue')+'<p>尚无清理记录。首次执行后会显示实际空间变化。</p></div>')+'</div><div class="note">净变化取自清理前后的磁盘读数。共享文件块和其他程序的并发写入都可能影响结果。</div>';
 }
-async function scan(){
- if(data.scanning||data.working)return;
+let scanInProgress=null;
+function scan(){
+ if(scanInProgress)return scanInProgress;
+ if(data.working)return;
+ scanInProgress=scanOverview().finally(()=>{scanInProgress=null});
+ return scanInProgress
+}
+async function scanOverview(){
  data.scanning=true;data.selected.clear();data.scanError='';data.warnings=[];data.groups=[];list();
  try{const res=await call('scan');Object.assign(data,{groups:res.groups,warnings:res.warnings,disk:res.disk,scanAt:res.at})}
  catch(e){data.scanError=e.message}finally{data.scanning=false;hero();list()}
@@ -485,11 +497,16 @@ $('#logo').innerHTML=svg('disk',24);
 window.addEventListener('focus',()=>{
  if(data.tab===4&&!data.working&&!document.querySelector('dialog[open]'))loadProjects()
 });
-$('#help').innerHTML='<button data-do="coach">'+svg('auto',18)+'清理向导</button><button data-do="book">'+svg('log',18)+'开发手册</button>';
+$('#help').innerHTML='<button data-do="book">'+svg('log',18)+'开发手册</button>';
 status().then(()=>{
  window.warningReady=true;
- if(data.first)return openCoach();
  if(data.warningRequested)window.showWarning();
  return scan()
 }).catch(e=>info(e.message));
+window.reopenOverview=()=>{
+ // A pending file request may finish in the background. Keep active dialogs intact.
+ if(document.querySelector('dialog[open]'))return;
+ action('tab',0);
+ scan()
+};
 window.updateSpace=sample=>{data.disk=sample;hero();if($("dialog").open&&$("#warningField"))warningState()};
