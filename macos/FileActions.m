@@ -1,6 +1,7 @@
 #import "FileActions.h"
 #import <QuickLookUI/QuickLookUI.h>
 #import <copyfile.h>
+#import <ImageIO/ImageIO.h>
 #import <fcntl.h>
 #import <sys/stat.h>
 #import <unistd.h>
@@ -56,6 +57,38 @@ static NSString *copyOutput(NSDictionary *row, NSURL *url) {
     return ok?nil:@"保存失败，请检查剩余空间或刷新文件后重试。";
 }
 
+// Decode a small first-frame preview locally. Only accept a file from the last scan.
+static NSDictionary *thumbnail(NSDictionary *row) {
+    NSDictionary *skip=@{@"error":@"无法生成缩略图，请使用快速查看。"};
+    if (![row[@"type"] isEqual:@"图片"] || [row[@"offline"] boolValue] || !valid(row)) return skip;
+    int fd=open([row[@"path"] fileSystemRepresentation],O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK);
+    if (fd<0) return skip;
+    NSFileHandle *file=[[NSFileHandle alloc] initWithFileDescriptor:fd closeOnDealloc:YES];
+    struct stat before,after;
+    if (fstat(fd,&before) || !matches(row,before) || before.st_size<=0 || before.st_size>32*1024*1024) return skip;
+    NSData *raw=[file readDataUpToLength:(NSUInteger)before.st_size error:nil];
+    if (raw.length!=before.st_size || fstat(fd,&after) || !matches(row,after)) return skip;
+    CGImageSourceRef source=CGImageSourceCreateWithData((__bridge CFDataRef)raw,NULL);
+    if (!source) return skip;
+    NSDictionary *props=CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(source,0,NULL));
+    double pixels=[props[(__bridge NSString *)kCGImagePropertyPixelWidth] doubleValue]*
+                  [props[(__bridge NSString *)kCGImagePropertyPixelHeight] doubleValue];
+    NSDictionary *opts=@{(__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
+                         (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform:@YES,
+                         (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@144};
+    CGImageRef image=pixels>0 && pixels<=48000000 ?
+        CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)opts):NULL;
+    CFRelease(source);
+    if (!image) return skip;
+    NSBitmapImageRep *rep=[[NSBitmapImageRep alloc] initWithCGImage:image];
+    CGImageRelease(image);
+    NSData *png=[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    if (!png || !valid(row)) return skip;
+    BOOL accessed=before.st_atimespec.tv_sec!=after.st_atimespec.tv_sec ||
+                  before.st_atimespec.tv_nsec!=after.st_atimespec.tv_nsec;
+    return @{@"png":[png base64EncodedStringWithOptions:0],@"accessed":@(accessed)};
+}
+
 @interface FileActions ()
 @property(nonatomic,copy) NSDictionary *index;
 @property(nonatomic,strong) NSPanel *preview;
@@ -72,6 +105,16 @@ static NSString *copyOutput(NSDictionary *row, NSURL *url) {
          window:(NSWindow *)window reply:(void (^)(NSDictionary *))reply {
     NSDictionary *row=[identifier isKindOfClass:NSString.class]?self.index[identifier]:nil;
     if (!row || !valid(row)) {reply(@{@"error":changed});return;}
+    if ([action isEqual:@"outputThumb"]) {
+        static dispatch_queue_t queue;
+        static dispatch_once_t once;
+        dispatch_once(&once,^{queue=dispatch_queue_create("local.diskcare.thumbnails",DISPATCH_QUEUE_SERIAL);});
+        dispatch_async(queue,^{@autoreleasepool {
+            NSDictionary *result=thumbnail(row);
+            dispatch_async(dispatch_get_main_queue(),^{reply(result);});
+        }});
+        return;
+    }
     NSURL *url=[NSURL fileURLWithPath:row[@"path"]];
     if (window.attachedSheet) {reply(@{@"error":@"请先关闭当前面板。"});return;}
     if ([row[@"offline"] boolValue]) {

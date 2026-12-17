@@ -131,7 +131,7 @@ static NSDictionary *RunEngine(NSArray *args) {
  NSString *op=body[@"op"];
  NSNumber *token=body[@"token"];
  if (![op isKindOfClass:NSString.class] || ![token isKindOfClass:NSNumber.class])return;
- if ([@[@"outputPreview",@"outputSave",@"outputFetch"] containsObject:op]) {
+ if ([@[@"outputPreview",@"outputSave",@"outputFetch",@"outputThumb"] containsObject:op]) {
   [self.files perform:op identifier:body[@"arg"] window:self.window reply:^(NSDictionary *payload){
    [self.web callAsyncJavaScript:@"window.receive(token, payload)" arguments:@{@"token":token,@"payload":payload} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
   }];

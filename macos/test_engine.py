@@ -285,6 +285,27 @@ class Cleanup(unittest.TestCase):
         e.set_mode(row['id'],'manual')
         self.assertTrue(self.candidates(False))
         self.assertFalse(self.candidates())
+    def test_coach_query_ids_and_manual_cleanup(self):
+        repo=self.repo()
+        self.put(repo,'.tmp/a-preview.png','.tmp/b-preview.png','.tmp/交付.png','.tmp/表格.xlsx')
+        report=e.output_report()
+        self.assertTrue(report['at'])
+        rows={x['name']:x for x in report['items']}
+        self.assertEqual({n for n,r in rows.items() if r['ready']},{'a-preview.png','b-preview.png'})
+        self.assertRaises(ValueError,e.cleanup,[rows['交付.png']['id']])
+        self.assertEqual(e.cleanup([rows['a-preview.png']['id']])['count'],1)
+        self.assertEqual({p.name for p in (repo/'.tmp').iterdir()},{'b-preview.png','交付.png','表格.xlsx'})
+
+    def test_coach_access_invalidates_review(self):
+        repo=self.repo()
+        self.put(repo,'.tmp/a-preview.png','.tmp/b-preview.png')
+        ids=[x['id'] for x in e.output_report()['items'] if x['ready']]
+        self.assertEqual(len(ids),2)
+        p=repo/'.tmp/a-preview.png'
+        os.utime(p,(self.now,p.stat().st_mtime))
+        self.assertRaises(ValueError,e.cleanup,ids)
+        self.assertTrue(p.exists() and (repo/'.tmp/b-preview.png').exists())
+
     def test_outputs_boundary_and_keep(self):
         repo=self.repo()
         self.put(repo,'.tmp/task/wide-preview.png','.tmp/one-off/临时表.xlsx','.tmp/临时导出-标签.csv')

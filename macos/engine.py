@@ -550,7 +550,7 @@ def output_report():
     owners=catalog(warnings,modes())[1]
     rows=[a[0] for a in output_files(owners,opened(),bind_paths(),warnings,cfg,browse=True)]
     rows.sort(key=lambda r:(not r['ready'],r['kind']!='once',r['kind']!='review',-r['age'],r['path']))
-    return dict(items=rows,enabled=cfg.get('enabled',False),warnings=sorted(warnings))
+    return dict(items=rows,enabled=cfg.get('enabled',False),warnings=sorted(warnings),at=stamp())
 
 def output_preference(uid,choice):
     fd=locked()
