@@ -301,6 +301,58 @@ class Cleanup(unittest.TestCase):
         self.assertEqual(e.cleanup(auto=True)['count'],2)
         self.assertTrue(first.exists())
         self.assertFalse((repo/'.tmp/one-off/临时表.xlsx').exists())
+    def test_daily_image_boundary_and_cleanup(self):
+        repo=self.repo()
+        daily='.tmp/task/项目日报_1216_归还预览.png'
+        others=['.tmp/日报.xlsx','.tmp/one-off/临时表.xlsx','.tmp/wide-preview.png',
+                '.tmp/普通照片.jpg','.tmp/日报/照片.png','.tmp/验收日报.png',
+                '.tmp/回执/归还日报.png','.tmp/订单日报_2026-12-17.png','.tmp/日报汇总与菜单.jpg']
+        self.put(repo,daily,*others)
+        st=(repo/daily).stat()
+        self.now=max(st.st_mtime,st.st_atime,st.st_ctime)+3*e.DAY
+        self.assertFalse(self.candidates(False))
+        self.now+=1
+        self.assertFalse(self.candidates())
+        self.assertEqual(self.candidates(False),{daily})
+        e.output_preference('schedule','on')
+        self.assertEqual(self.candidates(),{daily})
+        groups=e.preview(True)['groups']
+        self.assertEqual([(g['key'],g['days']) for g in groups],[('daily_image',3)])
+        self.assertEqual(e.cleanup(auto=True)['count'],1)
+        self.assertFalse((repo/daily).exists())
+        self.assertTrue(all((repo/name).exists() for name in others))
+
+    def test_daily_image_names_and_manual_keep(self):
+        repo=self.repo()
+        names=['归还日报.png','项目日报_2026-12-17.JPG','项目日报_20261217_四卡合并预览.webp',
+               'daily-report-20261217.jpeg','日报预览.png']
+        self.put(repo,*('.tmp/'+n for n in names))
+        self.now=(repo/'.tmp'/names[-1]).stat().st_ctime+4*e.DAY
+        e.output_preference('schedule','on')
+        self.assertEqual(self.candidates(),{'.tmp/'+n for n in names})
+        rows=e.output_report()['items']
+        self.assertTrue(all(r['days']==3 and r['automatic'] for r in rows))
+        e.output_preference(rows[0]['id'],'keep')
+        self.assertEqual(len(self.candidates()),len(names)-1)
+        with patch.object(e,'bind_paths',side_effect=[set(),{repo}]):
+            self.assertEqual(e.cleanup(auto=True)['count'],0)
+        self.assertTrue(all((repo/'.tmp'/n).exists() for n in names))
+        self.assertRaises(ValueError,e.cleanup,[rows[0]['id']])
+
+    def test_daily_image_recent_access_and_active(self):
+        repo=self.repo()
+        self.put(repo,'.tmp/项目日报_2026-12-17.png')
+        p=repo/'.tmp/项目日报_2026-12-17.png'
+        e.output_preference('schedule','on')
+        self.active.add(str(p))
+        self.assertFalse(self.candidates())
+        self.active.clear()
+        row=e.output_report()['items'][0]
+        os.utime(p,(self.now-e.DAY,p.stat().st_mtime))
+        self.assertFalse(self.candidates())
+        self.assertRaises(ValueError,e.cleanup,[row['id']])
+        self.assertTrue(p.exists())
+
     def test_output_review_and_stale(self):
         repo=self.repo()
         self.put(repo,'.tmp/订单核对表.xlsx','.tmp/通知.docx','.tmp/验收预览.png','.tmp/审批表.xlsx',
@@ -360,9 +412,9 @@ class Cleanup(unittest.TestCase):
             self.assertEqual(rows['preview.png']['kind'],'protected')
             self.assertEqual(rows['账单.xlsx']['kind'],'review')
             e.set_mode(e.key_for(repo),'manual')
-            self.assertFalse(any(v[0]=='oneoff' for v in e.scan(True)[0].values()))
+            self.assertFalse(any(v[0] in e.OUTPUT_RULES for v in e.scan(True)[0].values()))
             e.set_mode(e.key_for(repo),'protect')
-            self.assertFalse(any(v[0]=='oneoff' for v in e.scan()[0].values()))
+            self.assertFalse(any(v[0] in e.OUTPUT_RULES for v in e.scan()[0].values()))
             e.set_mode(e.key_for(repo),'auto')
             e.cleanup(auto=True)
             self.assertFalse((project/'outputs/thread/日报预览.png').exists())

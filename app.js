@@ -185,7 +185,7 @@ async function rootAction(op,i){
  finally{data.working=false;controls();scan()}
 }
 function guide(){
- modal('开发与清理规则','<div class="policies"><h3>每天检查 · 闲置超过 10 天</h3><p>仅在 Git 忽略、没有跟踪文件且项目空闲时，清理 .tmp 根目录内指定的调试日志和编译缓存、.build/swiftcache 模块、pytest 的 nodeids 和 stepwise。系统级 Go 和 Python 缓存独立管理。</p><h3>一次性文件 · 超过 7 天</h3><p>项目的预览图、明确的一次性导出和手动标记文件单独管理。查看「一次性文件」可核对判断理由或设置保留。</p><h3>开发结束立即收尾</h3><p>临时内容写进 .tmp/，子任务与发布结束时核实并清除本次产物。复用依赖，单文件超过 100 MB 先确认。Git 管理版本，不复制生产包。</p><h3>仅提示，不会代替你删除</h3><p>发布前合并至 GitHub 主线。上线、推送与工作区状态未核实前保留工作树。依赖、构建目录、发布包和备份需人工核对。数据库、锁文件、配置、源码、上传资料、Colima 和废纸篓受保护。</p><button class="text" data-do="readme">在访达中显示 README.md →</button></div>')
+ modal('开发与清理规则','<div class="policies"><h3>每天检查 · 闲置超过 10 天</h3><p>仅在 Git 忽略、没有跟踪文件且项目空闲时，清理 .tmp 根目录内指定的调试日志和编译缓存、.build/swiftcache 模块、pytest 的 nodeids 和 stepwise。系统级 Go 和 Python 缓存独立管理。</p><h3>一次性文件</h3><p>日报图片闲置超过 3 天，其他一次性文件超过 7 天才到期。查看「一次性文件」可核对判断理由或设置保留。</p><h3>开发结束立即收尾</h3><p>临时内容写进 .tmp/，子任务与发布结束时核实并清除本次产物。复用依赖，单文件超过 100 MB 先确认。Git 管理版本，不复制生产包。</p><h3>仅提示，不会代替你删除</h3><p>发布前合并至 GitHub 主线。上线、推送与工作区状态未核实前保留工作树。依赖、构建目录、发布包和备份需人工核对。数据库、锁文件、配置、源码、上传资料、Colima 和废纸篓受保护。</p><button class="text" data-do="readme">在访达中显示 README.md →</button></div>')
 }
 async function policyAction(op,i){
  if(op==='guide')guide();
@@ -236,16 +236,16 @@ function outputList(){
   if(filter&&!(filter==='ready'?x.ready:x.kind===filter))return '';
   const age=x.age?'闲置 '+x.age+' 天':'最近 24 小时';
   return '<button class="row project" data-do="outInfo" data-i="'+i+'">'+icon(x.kind==='protected'||x.kind==='keep'?'shield':x.type==='图片'?'chart':'log',x.kind==='review'?'gold':x.kind==='once'?'':'blue')+
-  '<div class="info"><b class="clip" title="'+esc(x.name)+'">'+esc(x.name)+'</b><p class="clip">'+esc(x.project)+' · '+esc(x.type)+' · '+esc(x.busy||x.why)+'</p></div><div class="size"><span class="tag '+(x.kind==='once'?'':'grey')+'">'+outputLabel(x)+'</span><p>'+age+' · '+size(x.size)+'</p></div>'+svg('right',16)+'</button>'
+  '<div class="info"><b class="clip" title="'+esc(x.name)+'">'+esc(x.name)+'</b><p class="clip">'+esc(x.project)+' · '+esc(x.type)+(x.kind==='once'?' · '+x.days+' 天':'')+' · '+esc(x.busy||x.why)+'</p></div><div class="size"><span class="tag '+(x.kind==='once'?'':'grey')+'">'+outputLabel(x)+'</span><p>'+age+' · '+size(x.size)+'</p></div>'+svg('right',16)+'</button>'
  }).join('')||'<div class="block">当前没有符合筛选条件的文件</div>'
 }
 function outputPage(){
  const el=$('#secondary'),r=data.outputs;
  if(!r||data.fetchingOutputs){el.innerHTML='<div class="panel busy">'+svg('scan',24,'spin')+'正在核对输出目录和文件时间…</div>';return}
  const list=r.items,ready=list.filter(x=>x.ready);
- el.innerHTML='<div class="policy-banner"><div><h2>闲置超过 7 天后清理</h2><p>一次性文件规则'+(r.enabled?'已开启':'已关闭')+' · 每日任务'+(data.enabled?'已开启':'已关闭')+' · 当前到期 '+ready.length+' 个</p></div><button class="btn" data-do="outSwitch">'+(r.enabled?'关闭此规则':'开启此规则')+'</button></div>'+
+ el.innerHTML='<div class="policy-banner"><div><h2>日报图 3 天 · 其他一次性文件 7 天</h2><p>一次性文件规则'+(r.enabled?'已开启':'已关闭')+' · 每日任务'+(data.enabled?'已开启':'已关闭')+' · 当前到期 '+ready.length+' 个</p></div><button class="btn" data-do="outSwitch">'+(r.enabled?'关闭此规则':'开启此规则')+'</button></div>'+
  '<div class="toolbar"><input class="filter" id="outputSearch" aria-label="搜索文件" placeholder="搜索项目、文件名、表格或图片"><select id="outputFilter" aria-label="文件状态"><option value="">全部 '+list.length+' 个</option>'+Object.entries(outputKinds).map(([k,t])=>'<option value="'+k+'">'+t+' · '+list.filter(x=>x.kind===k).length+'</option>').join('')+'<option value="ready">已到期 · '+ready.length+'</option></select><button class="text" data-do="plan">预览下次清理</button></div>'+
- '<p class="outputHint">点开文件可标记一次性或长期保留。待确认文件不会删除。自动清理还需项目允许、每日任务与此规则均已开启。</p>'+
+ '<p class="outputHint">按文件名识别日报图。点开文件可标记一次性或长期保留。待确认文件不会删除。自动清理还需项目允许、每日任务与此规则均已开启。</p>'+
  (r.warnings.length?'<p class="warn">'+esc(r.warnings.join(' · '))+'</p>':'')+'<div class="panel" id="outputRows"></div>';
  $('#outputSearch').value=data.outputSearch||'';$('#outputFilter').value=data.outputFilter||'';
  $('#outputSearch').oninput=e=>{data.outputSearch=e.target.value;outputList()};
@@ -263,7 +263,7 @@ function outputDetail(x){
  data.currentOutput=x;
  const keep=x.kind!=='protected'&&x.kind!=='keep',once=x.kind==='review';
  modal(esc(x.name),'<p class="path">'+short(x.path)+'</p><div class="note"><b>'+outputLabel(x)+' · '+esc(x.project)+' · '+size(x.size)+'</b><br>'+esc(x.why)+'<br>项目规则 · '+modes[x.mode]+'　闲置 '+x.age+' 天'+(x.busy?'<br>'+esc(x.busy):'')+'</div>'+
- '<p>最后访问、修改或属性变化都会重新计时。标为一次性后，闲置超过 7 天且符合项目设置时可被永久清理。只标记当前版本。</p>',
+ '<p>最后访问、修改或属性变化都会重新计时。'+(keep?'一次性文件闲置超过 '+x.days+' 天且符合项目设置时可被永久清理。':'当前文件不会清理。')+'</p>',
  '<button data-do="outFind" class="btn">访达</button>'+(x.marked&&x.kind!=='protected'?'<button data-do="outReset" class="btn">恢复识别</button>':'')+(keep?'<button data-do="outKeep" class="btn">长期保留</button>':'')+(once?'<button data-do="outMark" class="primary">标为一次性</button>':''))
 }
 async function outputAction(op,i){
@@ -271,8 +271,8 @@ async function outputAction(op,i){
  if(op==='outInfo')return outputDetail(data.outputs.items[i]);
  const x=data.currentOutput;
  if(op==='outFind')return window.webkit.messageHandlers.care.postMessage({op:'finder',arg:x.path,token:0});
- if(op==='outSwitch'&&!data.outputs.enabled)return modal('开启一次性文件规则？','<p>同步到每日计划后，闲置超过 7 天的明确预览图、指定一次性产物和手动标记文件将被永久删除。此操作不会开启每日任务总开关。待确认与受保护文件会保留。</p>','<button data-do="outEnable" class="primary">开启此规则</button>');
- if(op==='outMark'||op==='outReset')return modal(op==='outMark'?'确认标为一次性？':'恢复按文件名识别？','<p class="path">'+short(x.path)+'</p><p>按文件已有的闲置时间计算。若已超过 7 天，符合规则时下次每日任务就可能永久删除。现在不会删除。</p>','<button data-do="'+(op==='outMark'?'outOnce':'outDefault')+'" class="primary">确认设置</button>');
+ if(op==='outSwitch'&&!data.outputs.enabled)return modal('开启一次性文件规则？','<p>每日计划会永久删除闲置超过 3 天的日报图片和超过 7 天的其他一次性文件。此操作不会开启每日任务总开关。待确认与受保护文件会保留。</p>','<button data-do="outEnable" class="primary">开启此规则</button>');
+ if(op==='outMark'||op==='outReset')return modal(op==='outMark'?'确认标为一次性？':'恢复按文件名识别？','<p class="path">'+short(x.path)+'</p><p>按文件已有的闲置时间计算。若已超过 '+x.days+' 天，符合规则时下次每日任务就可能永久删除。现在不会删除。</p>','<button data-do="'+(op==='outMark'?'outOnce':'outDefault')+'" class="primary">确认设置</button>');
  const args={outSwitch:['schedule','off'],outEnable:['schedule','on'],outOnce:[x?.id,'once'],outDefault:[x?.id,'reset'],outKeep:[x?.id,'keep']}[op];
  if(!args)return;
  data.working=true;controls();
@@ -292,7 +292,7 @@ function render(){
   sec.innerHTML=data.loading?'<div class="panel busy">'+svg('scan',25,'spin')+'<p>正在统计项目占用，请稍候…</p></div>':'<input class="filter" placeholder="搜索项目或目录" aria-label="搜索项目"><div class="panel" id="usage"></div><p style="margin-top:12px">比较上次查看时的占用。部分目录可能受访问权限限制。这里仅提供只读查看。</p>';
   if(!data.loading){renderUsage();$('.filter').oninput=e=>renderUsage(e.target.value)}
  }
- if(t===2)sec.innerHTML='<div class="panel row block">'+icon('clock')+'<div class="info"><b>每日自动清理</b><p>每天 10:30 · 系统缓存与已启用的项目规则 · 无需打开窗口</p></div><button class="switch '+(data.enabled?'enabled':'')+'" role="switch" aria-label="每日自动清理" aria-checked="'+!!data.enabled+'" data-do="toggle"><i></i></button></div><div class="line"><h2>清理范围</h2><button data-do="plan">预览下次清理</button><button data-do="tab" data-i="4">管理项目规则 →</button></div><div class="panel">'+data.rules.map(([k,n,desc,days,auto])=>'<div class="row">'+ruleIcon(k)+'<div class="info"><b>'+esc(n)+'</b><p>'+esc(desc)+'</p></div><span class="muted">'+(['temp','swift','testcache'].includes(k)?'手动 '+days+' 天 · 自动 10 天':'闲置 '+days+' 天')+'</span><span class="tag '+(auto?'':'grey')+'">'+(k==='oneoff'?'独立开关':['temp','swift','testcache'].includes(k)?'项目规则':auto?'可自动':'仅手动')+'</span></div>').join('')+'</div><div class="note"><b>安全边界</b><br>仅处理已过保留期的指定文件。最近访问、写入或元数据变化都会重新计时。不会清空废纸篓、移除依赖、停止服务或清理 Docker 数据。自动清理会永久删除符合条件的文件。一次性文件需单独开启 7 天规则。低于自定义预警值时仅提示，不扩大删除范围。</div>';
+ if(t===2)sec.innerHTML='<div class="panel row block">'+icon('clock')+'<div class="info"><b>每日自动清理</b><p>每天 10:30 · 系统缓存与已启用的项目规则 · 无需打开窗口</p></div><button class="switch '+(data.enabled?'enabled':'')+'" role="switch" aria-label="每日自动清理" aria-checked="'+!!data.enabled+'" data-do="toggle"><i></i></button></div><div class="line"><h2>清理范围</h2><button data-do="plan">预览下次清理</button><button data-do="tab" data-i="4">管理项目规则 →</button></div><div class="panel">'+data.rules.map(([k,n,desc,days,auto])=>'<div class="row">'+ruleIcon(k)+'<div class="info"><b>'+esc(n)+'</b><p>'+esc(desc)+'</p></div><span class="muted">'+(['temp','swift','testcache'].includes(k)?'手动 '+days+' 天 · 自动 10 天':'闲置 '+days+' 天')+'</span><span class="tag '+(auto?'':'grey')+'">'+(['daily_image','oneoff'].includes(k)?'一次性规则':['temp','swift','testcache'].includes(k)?'项目规则':auto?'可自动':'仅手动')+'</span></div>').join('')+'</div><div class="note"><b>安全边界</b><br>仅处理已过保留期的指定文件。最近访问、写入或元数据变化都会重新计时。不会清空废纸篓、移除依赖、停止服务或清理 Docker 数据。自动清理会永久删除符合条件的文件。日报图和其他一次性文件共用「一次性文件」开关。低于自定义预警值时仅提示，不扩大删除范围。</div>';
  if(t===4)projectPage();
  if(t===5)outputPage();
  if(t===3)sec.innerHTML='<div class="panel">'+(data.history.map((row,i)=>'<div class="row">'+icon(row.auto?'auto':'time',row.auto?'':'blue')+'<div class="info"><b>'+(row.auto?'自动清理':'手动清理')+' · '+row.count+' 个文件</b><p>'+esc(row.at)+'</p></div><div class="size"><strong class="'+(row.delta>0?'good':'')+'">'+delta(row)+'</strong><p>可用 '+gb(row.after)+' GB</p></div><button data-do="record" data-i="'+i+'" class="plain">'+svg('right')+'</button></div>').join('')||'<div class="busy">'+icon('time','blue')+'<p>尚无清理记录。首次执行后会显示实际空间变化。</p></div>')+'</div><div class="note">净变化取自清理前后的磁盘读数。共享文件块和其他程序的并发写入都可能影响结果。</div>';
@@ -331,7 +331,7 @@ async function action(op,i){
  if(op==='locate')window.webkit.messageHandlers.care.postMessage({op:'finder',arg:data.tab===1?data.rows[i].path:data.groups[i].root,token:0});
  if(op==='choose'){let id=data.groups[i].id;data.selected.has(id)?data.selected.delete(id):data.selected.add(id);$('dialog').close();list()}
  if(op==='toggle'&&!data.working&&!data.enabled){
-  modal('允许每天自动清理？','<p>每天 10:30，在你登录期间永久删除闲置超过 10 天的指定 Go、Python 缓存，以及允许自动清理的项目缓存和调试日志。若已开启一次性文件规则，也会清理闲置超过 7 天的指定输出。以后执行时不会逐次询问。可随时关闭。</p><p>建议先预览下次清理，核对项目规则。首次手动清理不会开启此计划。</p>','<button class="primary" data-do="allowSchedule">允许每天自动清理</button>');return
+  modal('允许每天自动清理？','<p>每天 10:30，在你登录期间永久删除闲置超过 10 天的指定 Go、Python 缓存，以及允许自动清理的项目缓存和调试日志。若已开启一次性文件规则，也会清理闲置超过 3 天的日报图片和超过 7 天的其他一次性文件。以后执行时不会逐次询问。可随时关闭。</p><p>建议先预览下次清理，核对项目规则。首次手动清理不会开启此计划。</p>','<button class="primary" data-do="allowSchedule">允许每天自动清理</button>');return
  }
  if((op==='toggle'&&data.enabled||op==='allowSchedule'&&!data.enabled)&&!data.working){
   if(op==='allowSchedule')$('dialog').close();

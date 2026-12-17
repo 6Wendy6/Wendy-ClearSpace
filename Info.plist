@@ -6,8 +6,8 @@
 <key>CFBundleDisplayName</key><string>空间管家</string>
 <key>CFBundleIconFile</key><string>DiskCare</string>
 <key>CFBundleIdentifier</key><string>local.diskcare.app</string>
-<key>CFBundleShortVersionString</key><string>1.6</string>
-<key>CFBundleVersion</key><string>7</string>
+<key>CFBundleShortVersionString</key><string>1.7</string>
+<key>CFBundleVersion</key><string>8</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSDesktopFolderUsageDescription</key><string>识别桌面开发项目及其编译缓存，统计占用。</string>

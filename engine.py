@@ -25,7 +25,8 @@ EXTRA_ROOTS = [HOME/'Developer', HOME/'Projects', HOME/'Code', HOME/'Documents/P
 ROOTS += EXTRA_ROOTS
 # Global cache rules are separate from project rules.
 RULES = {
- 'oneoff':('一次性文件','已识别的预览图、明确的一次性输出及手动标记文件',7,False),
+ 'daily_image':('日报图片','按文件名识别的日报图与日报预览图',3,False),
+ 'oneoff':('其他一次性文件','其他预览图、明确的一次性输出及手动标记文件',7,False),
  'go':('Go 编译缓存','仅匹配 Go 生成的哈希文件',10,True),
  'python':('Python 字节码','仅限用户缓存目录内的 .pyc',10,True),
  'swift':('Swift 编译缓存','仅 .build/swiftcache 和 Xcode 模块缓存',1,False),
@@ -427,6 +428,19 @@ BUSINESS=re.compile(r'核对|统计|对账|结算|明细|清单|通知|订单|�
 PREVIEW=re.compile(r'(?:^|[-_ .])(?:preview|test-screenshot|debug-screenshot|temp-preview)(?:[-_ .][0-9-]{1,16})?$|(?:预览图?|临时截图|调试截图|测试截图)(?:[-_ ]?[0-9-]{1,16})?$',re.I)
 ONCE_NAME=re.compile(r'^(?:一次性|临时预览|临时导出|one[-_]?off|temp[-_]preview)[-_ ]',re.I)
 
+OUTPUT_RULES = {'daily_image','oneoff'}
+# Only the image name can establish that it is a daily report, never a parent folder.
+DAILY_IMAGE = re.compile(
+    r'(?:日报|(?:^|[-_ .])daily[-_ ]report)(?:图|卡片)?'
+    r'(?:[-_ ]?(?:20[0-9]{2}[-_.]?)?(?:0[1-9]|1[0-2])[-_.]?(?:0[1-9]|[12][0-9]|3[01]))?'
+    r'(?:[-_ ]?(?:归还|速览|四卡合并|合并)?(?:预览图?|preview))?$',re.I)
+
+def output_rule(rel):
+    if (ONE_TYPES.get(rel.suffix.lower())=='图片' and DAILY_IMAGE.search(rel.stem)
+        and not BUSINESS.search(str(rel))):
+        return 'daily_image'
+    return 'oneoff'
+
 def once_settings():
     cfg=read_settings('oneoff.json',{})
     if (not isinstance(cfg,dict) or type(cfg.get('enabled',False)) is not bool
@@ -466,13 +480,14 @@ def output_roots(owners,cfg,warnings):
             repo=next((p for p,g in candidates.items() if g['id']==allowed and p not in g['invalid']),None)
             yield root,repo,owners.get(repo),'' if repo else '未核实所属项目，仅展示'
 
-def oneoff_class(rel,tag,version):
+def oneoff_class(rel,tag,version,rule):
     if KEEP_WORDS.search(str(rel)):return 'protected','验收、交付或受保护资料'
     if tag=='keep':return 'keep','已设为长期保留'
     if tag:
         if tag==version:return 'once','已手动标记为一次性'
         return 'review','标记后文件已变化，需重新核对'
     if BUSINESS.search(str(rel)):return 'review','可能是业务资料，需确认用途'
+    if rule=='daily_image':return 'once','文件名匹配日报图片或日报预览图'
     if rel.parts[0] in ('one-off','一次性') or ONCE_NAME.search(rel.stem):
         return 'once','位于一次性目录或有明确的一次性前缀'
     if ONE_TYPES[rel.suffix.lower()]=='图片' and PREVIEW.search(rel.stem):
@@ -505,16 +520,18 @@ def output_files(owners,active,mounts,warnings,cfg):
                 pathkey=key_for(p)
                 version=key_for(str(ident(st)[:-1])+(g['id'] if g else ''))
                 tag=cfg.get('marks',{}).get(pathkey)
-                kind,why=oneoff_class(rel,tag,version)
+                rule=output_rule(rel)
+                days=RULES[rule][2]
+                kind,why=oneoff_class(rel,tag,version,rule)
                 if problem:kind,why='protected',problem
                 if getattr(st,'st_flags',0)&0x40000000:kind,why='protected','未下载的云端文件'
                 uid=key_for('once:'+pathkey+str(ident(st))+(g['id'] if g else '')+mode)
                 last=max(st.st_ctime,st.st_atime,st.st_mtime)
-                old=old_enough(st,now,7)
+                old=old_enough(st,now,days)
                 ready=kind=='once' and old and not busy and not problem
                 row=dict(id=uid,project=g['name'] if g else root.parent.name,mode=mode,path=str(p),name=name,
                          type=ONE_TYPES[suffix],kind=kind,why=why,busy=busy,ready=ready,marked=bool(tag),
-                         old=old,age=max(0,int((now-last)//DAY)),size=st.st_blocks*512,
+                         rule=rule,days=days,old=old,age=max(0,int((now-last)//DAY)),size=st.st_blocks*512,
                          automatic=ready and mode=='auto' and cfg.get('enabled',False))
                 yield row,p,st,repo,root,version
 
@@ -550,7 +567,7 @@ def output_preference(uid,choice):
 def output_entries(owners,active,mounts,warnings,auto):
     cfg=once_settings()
     if auto and not cfg.get('enabled',False):return {}
-    return {row['id']:('oneoff',root,repo,[(p,st)]) for row,p,st,repo,root,_ in
+    return {row['id']:(row['rule'],root,repo,[(p,st)]) for row,p,st,repo,root,_ in
             output_files(owners,active,mounts,warnings,cfg) if row['automatic' if auto else 'ready']}
 
 def scopes(auto,warnings,owners,mounts):
@@ -648,7 +665,7 @@ def preview(auto=False):
     result=[]
     for uid,(k,root,repo,files) in entries.items():
         name,desc,days,global_auto=RULES[k]
-        if k=='oneoff':name+=' · '+files[0][0].name
+        if k in OUTPUT_RULES:name+=' · '+files[0][0].name
         elif repo and auto:days=AUTO_DAYS[k]
         result.append(dict(id=uid,key=k,name=name,desc=desc,days=days,auto=global_auto or auto,project=str(repo) if repo else None,root=str(root),count=len(files),
            size=sum(s.st_blocks*512 for p,s in files),files=[[str(p.relative_to(root)),s.st_blocks*512] for p,s in files]))
@@ -682,15 +699,15 @@ def cleanup(ids=None,auto=False):
         busy=busy_rules()
         mounts=bind_paths() if any(entries[x][2] for x in wanted) else set()
         owners=catalog(warnings,modes())[1] if any(entries[x][2] for x in wanted) else {}
-        fresh=output_entries(owners,active,mounts,warnings,auto) if any(entries[x][0]=='oneoff' for x in wanted) else {}
+        fresh=output_entries(owners,active,mounts,warnings,auto) if any(entries[x][0] in OUTPUT_RULES for x in wanted) else {}
         before=disk()
         count=skipped=0
         summary=[]
         for uid in sorted(wanted):
             k,root,repo,files=entries[uid]
             if auto and not repo and k not in AUTO:continue
-            if k=='oneoff':
-                if uid not in fresh or fresh[uid][1:3]!=(root,repo):
+            if k in OUTPUT_RULES:
+                if uid not in fresh or fresh[uid][:3]!=(k,root,repo):
                     skipped+=len(files)
                     continue
             elif repo:
@@ -708,10 +725,10 @@ def cleanup(ids=None,auto=False):
             for p,s in files:
                 try:
                     if repo and not nested_safe(p,root):continue
-                    if repo and auto and k!='oneoff' and (k not in AUTO_DAYS or not project_auto(k,p.relative_to(root)) or not old_enough(s,time.time(),AUTO_DAYS[k])):continue
+                    if repo and auto and k not in OUTPUT_RULES and (k not in AUTO_DAYS or not project_auto(k,p.relative_to(root)) or not old_enough(s,time.time(),AUTO_DAYS[k])):continue
                     if str(p) not in active and unlink_checked(p,s,k,time.time()):n+=1
                 except OSError:pass
-            summary.append([RULES[k][0],str(files[0][0] if k=='oneoff' else root),n])
+            summary.append([RULES[k][0],str(files[0][0] if k in OUTPUT_RULES else root),n])
             count+=n
             skipped+=len(files)-n
         if count:time.sleep(1)
