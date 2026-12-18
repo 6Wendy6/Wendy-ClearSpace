@@ -1,0 +1,28 @@
+.repPage{line-height:1.55;padding-bottom:28px;font-variant-numeric:tabular-nums}
+.repPage p,.repPage small,.repDetail{color:var(--muted);font-size:12px;overflow-wrap:anywhere}
+.repPage h3{margin:24px 0 10px;font-size:16px;display:flex;gap:12px;align-items:baseline}
+.repPage small{font-weight:500}
+.repTools,.repName,.repHero{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.repTools select{margin-right:auto;background:white;border:1px solid #d4dfe2;border-radius:9px;color:var(--ink);padding:9px 12px;font:inherit;font-weight:650}
+.repTools>span{font-size:13px;color:var(--muted)}
+.repHero{margin-top:16px;border-radius:17px;color:white;background:linear-gradient(110deg,#102e3b,#095e53);padding:23px 26px}
+.repHero strong{display:block;font-size:32px;line-height:1.4;letter-spacing:-.6px;margin:4px 0}
+.repHero p,.repKicker,.repHero .trend{color:#c6e8e2;font-size:12px;margin:4px 0}
+.repHero .trend{width:43%;text-align:right}
+.trend svg{display:block;width:100%}
+.repWarn{padding:11px 15px;background:#fff2dd;border-radius:10px;color:#815010!important}
+.repTotals{display:grid;grid-template-columns:repeat(3,1fr);padding:16px 0;color:var(--muted);font-size:12px}
+.repTotals div{padding:0 18px;border-left:1px solid var(--line)}
+.repTotals div:first-child{border:none}
+.repTotals b{display:block;font-size:18px;color:var(--ink);margin-top:4px}
+.reportList article{padding:16px 19px;border-bottom:1px solid var(--line)}
+.reportList article:last-child{border-bottom:0}
+.repPath{overflow-wrap:anywhere;color:var(--muted);font-size:12px;margin-top:3px}
+.repBar{height:4px;background:#edf2f5;border-radius:3px;margin:10px 0}
+.repBar i{display:block;height:100%;background:currentColor;border-radius:3px}
+.repPage .up{color:#ab5c16}.repPage .down{color:#087766}.repPage .born{color:#3667b5}
+.repExplain{display:grid;grid-template-columns:1fr 1.55fr;gap:12px;font-size:13px;line-height:1.7;color:#415765}
+.repExplain em{border-radius:6px;background:#eef1f3;color:#405865;padding:2px 6px;margin-right:6px;font-style:normal;font-size:12px;font-weight:600}
+.repExplain em.check{background:#e0f5ee;color:#096351}
+.repDetail{margin:15px 0}.repDetail summary{cursor:pointer;color:#176759;font-weight:600}
+@media(max-width:940px){.repHero{padding:17px}.repExplain{grid-template-columns:1fr;gap:4px}.repTotals div{padding:0 10px}.repTotals b{font-size:15px}.repHero strong{font-size:25px}}

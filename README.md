@@ -6,7 +6,7 @@
 
 | 系统 | 版本与下载 | 使用说明与源码 |
 | --- | --- | --- |
-| macOS 13+ · Apple 芯片 / Intel | [下载 Mac 1.11 预览版](https://raw.githubusercontent.com/6Wendy6/Wendy-ClearSpace/downloads/Wendy-ClearSpace-1.11-Mac.zip) | [Mac 使用指南](macos/README.md) |
+| macOS 13+ · Apple 芯片 / Intel | [下载 Mac 1.12 预览版](https://raw.githubusercontent.com/6Wendy6/Wendy-ClearSpace/downloads/Wendy-ClearSpace-1.12-Mac.zip) | [Mac 使用指南](macos/README.md) |
 | Windows 10 / 11 · x64 | [下载 Windows 1.0.1 预览版](https://raw.githubusercontent.com/6Wendy6/Wendy-ClearSpace/downloads/Wendy-ClearSpace-1.0.1-Windows-x64.zip) | [Windows 使用指南](windows/README.md) |
 
 **Mac** 用户需要 Xcode 或 Apple 命令行工具提供的 Python 3.9 或更高版本。解压后打开「空间管家.app」，默认显示「磁盘概览」。点击左侧「清理向导」，可以[通过对话查找和选择文件](macos/README.md#在对话中查询和清理)，核对后点击按钮确认清理。点「一次性文件」可在中间的项目栏逐层浏览文件夹。应用尚未完成 Apple 公证。
@@ -15,10 +15,12 @@
 
 ### 核对下载文件
 
-- [Mac 版 SHA-256](https://github.com/6Wendy6/Wendy-ClearSpace/blob/downloads/Wendy-ClearSpace-1.11-Mac.zip.sha256) · 在终端运行 `shasum -a 256 Wendy-ClearSpace-1.11-Mac.zip`。
+- [Mac 版 SHA-256](https://github.com/6Wendy6/Wendy-ClearSpace/blob/downloads/Wendy-ClearSpace-1.12-Mac.zip.sha256) · 在终端运行 `shasum -a 256 Wendy-ClearSpace-1.12-Mac.zip`。
 - [Windows 版 SHA-256](https://github.com/6Wendy6/Wendy-ClearSpace/blob/downloads/Wendy-ClearSpace-1.0.1-Windows-x64.zip.sha256) · 在下载目录打开 PowerShell，运行 `Get-FileHash .\Wendy-ClearSpace-1.0.1-Windows-x64.zip`。
 
 [Windows 自动化测试记录](https://github.com/6Wendy6/Wendy-ClearSpace/actions/runs/49974584404)覆盖 Windows Server 2022 的文件保护、清理和窗口启动。Windows 10/11 上的人工交互和不同显示器缩放效果尚待验证。
+
+Mac 版可单独开启[空间日报](macos/README.md#空间日报)，每天 09:00 查看昨天的磁盘增减、目录用途和清理建议。日报不执行清理。
 
 ## 从查看空间到第一次清理
 

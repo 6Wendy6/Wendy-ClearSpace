@@ -2,7 +2,7 @@
 
 在 Mac 桌面查看可用空间，按 Git 项目检查缓存和临时文件。同一仓库的多个工作树共用一条规则。首次打开只扫描，自动清理默认关闭。
 
-**[下载 Mac 版 1.11 预览包（ZIP）](https://raw.githubusercontent.com/6Wendy6/Wendy-ClearSpace/downloads/Wendy-ClearSpace-1.11-Mac.zip)** · [项目管理](#新项目如何加入) · [开发手册](HANDBOOK.md) · [从源码构建](#分享和维护)
+**[下载 Mac 版 1.12 预览包（ZIP）](https://raw.githubusercontent.com/6Wendy6/Wendy-ClearSpace/downloads/Wendy-ClearSpace-1.12-Mac.zip)** · [项目管理](#新项目如何加入) · [开发手册](HANDBOOK.md) · [从源码构建](#分享和维护)
 
 适用于搭载 Apple 芯片或 Intel 处理器的 Mac。需要 macOS 13 或更高版本，以及 Xcode 或 Apple 命令行工具提供的 Python 3.9 或更高版本。
 
@@ -11,7 +11,7 @@
 <details>
 <summary>核对下载文件的 SHA-256</summary>
 
-在下载目录运行 `shasum -a 256 Wendy-ClearSpace-1.11-Mac.zip`，核对输出是否与[本版本校验值](https://github.com/6Wendy6/Wendy-ClearSpace/blob/downloads/Wendy-ClearSpace-1.11-Mac.zip.sha256)一致。
+在下载目录运行 `shasum -a 256 Wendy-ClearSpace-1.12-Mac.zip`，核对输出是否与[本版本校验值](https://github.com/6Wendy6/Wendy-ClearSpace/blob/downloads/Wendy-ClearSpace-1.12-Mac.zip.sha256)一致。
 
 </details>
 
@@ -22,6 +22,16 @@
 3. 点击问题或直接输入「能清多少」「哪些图片能删」「虚拟机怎么维护」。向导使用本地规则回答常见问题，不联网、不上传路径、不保存聊天。输入「确认」「删除」或按回车都不会执行清理。
 4. 所有候选项默认不选。查看路径、大小和闲置条件，勾选后输入「清理选中」，可以返回调整或直接结束。只有点击红色「确认永久删除」才会重新核验并执行本次选择。结束向导只记录已看过引导。
 5. 新用户的定时任务默认关闭，手动确认只对本次有效。启用每天自动删除必须再单独确认。升级保留项目设置和历史记录。旧版时段暂停，核对新范围后重新开启计划。已有清理记录或已启用计划的用户可随时从侧栏打开向导。
+
+## 空间日报
+
+打开「空间日报」并单独开启，每天本地时间 **09:00** 汇总昨天。无需打开窗口。使用日期菜单查看最近 30 份。日报只读检查磁盘，不执行清理。它和 08:00 的自动清理有独立开关。今天早上的清理记录会进入明天的日报。
+
+- **整盘变化**以两个午夜之间可比的可用空间读数为准。每小时记录一次，23:55 额外采样。登录时补检。若缺少午夜读数，标注实际时段。首次启用可能仅有历史清理读数，无法据此还原全天变化。睡眠、关机或退出登录会影响准点执行，恢复后在下一次任务补报。
+- **目录归因**在首次运行、00:00、06:00、12:00、18:00 和 23:55 等时点，统计开发目录、Codex、Colima、缓存、日志、应用数据、下载目录和部分系统目录。按文件已分配块比较首末两次可比统计，分开列出增加和减少，每类显示前 60 项。未归因差额等于同期整盘已用增量减去可比目录净增量。权限限制、快照、共享块、移动文件和扫描耗时都会影响结果。
+- **用途和建议**根据路径和类型推断。复扫项会调用管家的只读规则检查，显示生成报告时同目录命中的量，可能包含旧文件。该数字不能当作可释放空间。点击「去概览复扫」后仍需核对确认。数据库卷、依赖、代码及唯一备份应保留。
+- **新增线索**在缺少基线时，列出前一天创建且仍存在的文件按目录汇总后的当前占用。后来写入也会影响大小。已移除的文件和具体写入进程无法追溯。
+- 统计不跟随符号链接，不读取文档正文。仅在本机 `~/Library/Application Support/DiskCare/reports.json` 存储读数、目录路径、下载包名称和分析结果。原始采样保留至多 4 个日历日，记录文件限制 16 MiB。后台任务为 `local.diskcare.report`。关闭日报会停止采样并保留已有报告。
 
 ## 在对话中查询和清理
 
@@ -160,7 +170,7 @@
 
 分发包应只包含应用、使用说明、手册和审阅过的源码。排除 .git、.tmp、本机偏好、计划任务、备份、日志和扫描历史。正式公开分发前按 [Apple 公证说明](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution) 完成 Developer ID 签名、公证和另一台 Mac 的首次打开验证。容器维护可参考 [Docker 数据卷说明](https://docs.docker.com/engine/storage/volumes/) 和 [卷列表过滤条件](https://docs.docker.com/reference/cli/docker/volume/ls/)。
 
-应用位于 `~/Applications/空间管家.app`，可自行在桌面创建替身。使用 macOS 13 及以上版本、系统 WebKit 和 Xcode 命令行工具的 Python 3.9 及以上版本，无需第三方包。按需授予桌面和文稿访问权限。移动或卸载前先关闭每日计划。
+应用位于 `~/Applications/空间管家.app`，可自行在桌面创建替身。使用 macOS 13 及以上版本、系统 WebKit 和 Xcode 命令行工具的 Python 3.9 及以上版本，无需第三方包。按需授予桌面和文稿访问权限。移动或卸载前先关闭自动清理和空间日报。
 
 设置和统计保存在 `~/Library/Application Support/DiskCare/`，其中 `projects.json` 保存项目规则，`roots.json` 保存自选目录，`identities.json` 可保存已核实的本机项目别名，`protected-paths.json` 记录保存规则时需要保护的路径哈希，`history.json` 保存操作记录。计划文件为 `~/Library/LaunchAgents/local.diskcare.daily.plist`。不上传项目或记录。
 
@@ -169,6 +179,7 @@
 ```sh
 mkdir -p .tmp
 TMPDIR="$PWD/.tmp" python3 -B test_engine.py
+TMPDIR="$PWD/.tmp" python3 -B test_reports.py
 # 开发环境已有 Node.js 时可以额外验证对话规则
 node test_coach.js
 python3 -I -B engine.py projects

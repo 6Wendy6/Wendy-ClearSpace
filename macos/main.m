@@ -166,7 +166,7 @@ static NSDictionary *RunEngine(NSArray *args) {
   [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[[NSURL fileURLWithPath:p]]];
   return;
  }
- if (![@[@"status",@"outputs",@"outputPref",@"addRoot",@"dropRoot",@"finishIntro",@"handbook",@"disk",@"usage",@"projects",@"policy",@"plan",@"scan",@"clean",@"enable",@"disable"] containsObject:op])return;
+ if (![@[@"reports",@"reportsOn",@"reportsOff",@"status",@"outputs",@"outputPref",@"addRoot",@"dropRoot",@"finishIntro",@"handbook",@"disk",@"usage",@"projects",@"policy",@"plan",@"scan",@"clean",@"enable",@"disable"] containsObject:op])return;
  NSMutableArray *args=[@[@"-I",@"-B",engine(),op] mutableCopy];
  if ([op isEqual:@"addRoot"]) {
   NSOpenPanel *panel=[NSOpenPanel openPanel];
@@ -210,6 +210,9 @@ static NSDictionary *RunEngine(NSArray *args) {
 @end
 int main(int argc,const char **argv) {
  @autoreleasepool {
+  if (argc==2 && !strcmp(argv[1],"--report")) {
+   execl("/usr/bin/python3","python3","-I","-B",engine().fileSystemRepresentation,"reportTick",NULL);return 1;
+  }
   if (argc==2 && !strcmp(argv[1],"--daily")) {
    execl("/usr/bin/python3","python3","-I","-B",engine().fileSystemRepresentation,"daily",NULL);return 1;
   }

@@ -26,7 +26,7 @@ const gb=n=>(n/1e9).toFixed(2);
 const short=p=>esc(p.replace(/^\/Users\/[^/]+/,'~'));
 const icon=(s,c='')=>'<span class="icon '+c+'">'+svg(s,21)+'</span>';
 const data={rules:[],groups:[],warnings:[],history:[],selected:new Set(),tab:0};
-const tabs=[['home','磁盘概览','查看真实可用空间与清理建议'],['folder','项目占用','按目录占用排序，可在访达中定位。共享空间可能重复统计。'],['auto','自动清理','只在本机运行，可随时关闭。'],['time','清理记录','保留最近 90 次清理记录，数据仅存于本机。'],['shield','项目规则','按项目管理自动清理范围，点击项目查看规则和保护项。'],['log','一次性文件','选择项目或文件夹，点击文件名查看详情。']];
+const tabs=[['home','磁盘概览','查看真实可用空间与清理建议'],['folder','项目占用','按目录占用排序，可在访达中定位。共享空间可能重复统计。'],['auto','自动清理','只在本机运行，可随时关闭。'],['time','清理记录','保留最近 90 次清理记录，数据仅存于本机。'],['shield','项目规则','按项目管理自动清理范围，点击项目查看规则和保护项。'],['log','一次性文件','选择项目或文件夹，点击文件名查看详情。'],['log','空间日报','每天 09:00 汇总昨天的变化，查看用途和清理建议。']];
 const pending=new Map();let seq=0;
 function call(op,arg=null){return new Promise((resolve,reject)=>{let token=++seq;pending.set(token,{resolve,reject});window.webkit.messageHandlers.care.postMessage({op,arg,token})})}
 window.receive=(token,payload)=>{let c=pending.get(token);if(!c)return;pending.delete(token);payload.error?c.reject(Error(payload.error)):c.resolve(payload)};
@@ -86,8 +86,8 @@ function controls(){
  $('#clear').disabled=!n||data.working||data.scanning;
  $('#selectall').textContent=n===data.groups.length?'取消全选':'全选';
  $('#selectall').hidden=!data.groups.length||data.scanning;
- $('#refresh').disabled=!!(data.scanning||data.working||data.tab===1&&data.loading||data.tab===4&&data.fetchingProjects||data.tab===5&&data.fetchingOutputs);
- $('#refresh').innerHTML=svg('scan',16,$('#refresh').disabled?'spin':'')+(['重新扫描','刷新排行','刷新状态','刷新记录','刷新项目','刷新文件'][data.tab]);
+ $('#refresh').disabled=!!(data.scanning||data.working||data.tab===6&&data.reporting||data.tab===1&&data.loading||data.tab===4&&data.fetchingProjects||data.tab===5&&data.fetchingOutputs);
+ $('#refresh').innerHTML=svg('scan',16,$('#refresh').disabled?'spin':'')+(['重新扫描','刷新排行','刷新状态','刷新记录','刷新项目','刷新文件','刷新日报'][data.tab]);
 }
 function retention(days){return days===2?'保留 2 个自然日':days===0?'次日到期':'闲置超过 '+days+' 天'}
 function ruleIcon(k){return k==='web'?icon('disk','purple'):k==='output_image'?icon('photo','blue'):k.endsWith('log')?icon('log','gold'):k==='temp'?icon('folder','blue'):icon('code',k==='swift'?'purple':'blue')}
@@ -424,7 +424,7 @@ function render(){
  $('#home').hidden=t!==0;$('footer').hidden=t!==0;sec.hidden=t===0;
  $('h1').textContent=tabs[t][1];$('#sub').textContent=tabs[t][2];
  $('nav').innerHTML='<button data-do="coach" aria-haspopup="dialog">'+svg('compass',19)+'清理向导</button>'+
-  tabs.map(([s,name],i)=>'<button data-do="tab" data-i="'+i+'" class="'+(i===t?'on':'')+'">'+svg(s,19)+name+'</button>').join('');
+  [0,6,1,2,3,4,5].map(i=>[...tabs[i],i]).map(([s,name,sub,i])=>'<button data-do="tab" data-i="'+i+'" class="'+(i===t?'on':'')+'">'+svg(s,19)+name+'</button>').join('');
  document.body.classList.toggle('filesOpen',t===5);renderTree();
  $('#auto').innerHTML='<span class="dot '+(data.enabled?'live':'')+'"></span>'+(data.enabled?'自动清理 · 每天 08:00':'自动清理已关闭');
  hero();list();
@@ -433,6 +433,7 @@ function render(){
   if(!data.loading){renderUsage();$('.filter').oninput=e=>renderUsage(e.target.value)}
  }
  if(t===2)sec.innerHTML=(data.legacy&&!data.enabled?'<div class="note">旧版任务已暂停。请先预览新范围，确认后开启 08:00 计划。</div>':'')+'<div class="panel row block">'+icon('clock')+'<div class="info"><b>每日自动清理</b><p>每天 08:00 · 系统缓存与已启用的项目规则 · 无需打开窗口</p></div><button class="switch '+(data.enabled?'enabled':'')+'" role="switch" aria-label="每日自动清理" aria-checked="'+!!data.enabled+'" data-do="toggle"><i></i></button></div><div class="line"><h2>清理范围</h2><button data-do="plan">预览下次清理</button><button data-do="tab" data-i="4">管理项目规则 →</button></div><div class="panel">'+data.rules.map(([k,n,desc,days,auto])=>'<div class="row">'+ruleIcon(k)+'<div class="info"><b>'+esc(n)+'</b><p>'+esc(desc)+'</p></div><span class="muted">'+(['temp','swift','testcache'].includes(k)?'手动 '+days+' 天 · 自动次日':retention(days))+'</span><span class="tag '+(auto?'':'grey')+'">'+(['output_image','daily_image','oneoff'].includes(k)?'一次性规则':['temp','swift','testcache'].includes(k)?'项目规则':auto?'可自动':'仅手动')+'</span></div>').join('')+'</div><div class="note"><b>安全边界</b><br>仅处理已过保留期的指定文件。输出图片保留今天和昨天两个自然日。查看输出图片不延长保留期，修改、新建或更改属性会重新计时。其他文件同时检查最近访问时间。不会清空废纸篓、移除依赖、停止服务或清理 Docker 数据。自动清理会永久删除符合条件的文件。输出图片、日报图和其他一次性文件共用「一次性文件」开关。低于自定义预警值时仅提示，不扩大删除范围。</div>';
+ if(t===6)reportPage();
  if(t===4)projectPage();
  if(t===5)outputPage();
  if(t===3)sec.innerHTML='<div class="panel">'+(data.history.map((row,i)=>'<div class="row">'+icon(row.auto?'auto':'time',row.auto?'':'blue')+'<div class="info"><b>'+(row.auto?'自动清理':'手动清理')+' · '+row.count+' 个文件</b><p>'+esc(row.at)+'</p></div><div class="size"><strong class="'+(row.delta>0?'good':'')+'">'+delta(row)+'</strong><p>可用 '+gb(row.after)+' GB</p></div><button data-do="record" data-i="'+i+'" class="plain">'+svg('right')+'</button></div>').join('')||'<div class="busy">'+icon('time','blue')+'<p>尚无清理记录。首次执行后会显示实际空间变化。</p></div>')+'</div><div class="note">净变化取自清理前后的磁盘读数。共享文件块和其他程序的并发写入都可能影响结果。</div>';
@@ -458,6 +459,7 @@ async function action(op,i){
  if(op==='warning')return window.showWarning();
  if(op==='presetWarning'){$('#warningField').value=i;warningState();$('#warningField').focus();return}
  if(op==='saveWarning')return saveWarning();
+ if(op.startsWith('report'))return reportAction(op,i);
  if(op.startsWith('out'))return outputAction(op,i);
  if(['roots','addRoot','dropRoot'].includes(op))return rootAction(op,i);
  if(['guide','readme','project','revealProject','pickProject','save','plan'].includes(op))return policyAction(op,i);
@@ -467,7 +469,7 @@ async function action(op,i){
   const result=await call('copyRules');$('#copyResult').textContent=result.copied?'已复制，可粘贴到项目约定中':'未复制，请手动选择文字'
  }
  if(op==='close')$('dialog').close();
- if(op==='tab'){if(i===5)browserState.collapsed=false;data.tab=i;window.scrollTo(0,0);if(i===1)usage();else render();if(i===4)loadProjects();if(i===5)loadOutputs()}
+ if(op==='tab'){if(i===5)browserState.collapsed=false;data.tab=i;window.scrollTo(0,0);if(i===1)usage();else render();if(i===0)scan();if(i===4)loadProjects();if(i===5)loadOutputs();if(i===6)loadReports()}
  if(op==='detail')details(i);
  if(op==='locate'&&data.tab===1&&data.rows[i].paths?.length>1){
   data.locations=data.rows[i].paths;
@@ -492,13 +494,14 @@ data.working=true;try{data.enabled=(await call(data.enabled?'disable':'enable'))
 document.addEventListener('click',e=>{let b=e.target.closest('button[data-do]');if(b)action(b.dataset.do,+b.dataset.i).catch(e=>info(e.message))});
 $('#groups').onchange=e=>{let id=data.groups[+e.target.dataset.index].id;e.target.checked?data.selected.add(id):data.selected.delete(id);controls()};
 $('#selectall').onclick=()=>{data.selected=data.selected.size===data.groups.length?new Set():new Set(data.groups.map(g=>g.id));list()};
-$('#refresh').onclick=()=>{if(data.tab===0)scan();else if(data.tab===1)usage();else if(data.tab===4)loadProjects();else if(data.tab===5)loadOutputs();else status().catch(e=>info(e.message))};
+$('#refresh').onclick=()=>{if(data.tab===0)scan();else if(data.tab===1)usage();else if(data.tab===4)loadProjects();else if(data.tab===5)loadOutputs();else if(data.tab===6)loadReports();else status().catch(e=>info(e.message))};
 $('#clear').onclick=()=>{
  let a=data.groups.filter(g=>data.selected.has(g.id));
  modal('核对待清理内容','<p>永久删除 '+a.reduce((v,g)=>v+g.count,0)+' 个文件，磁盘占用 '+size(a.reduce((v,g)=>v+g.size,0))+'。实际释放空间以清理后的读数为准。</p><div class="filelist">'+a.map(g=>'<div><span>'+esc(g.name)+' · '+short(g.root)+'</span><small>'+size(g.size)+'</small></div>').join('')+'</div><p>执行前会重新核验，清单改变时将取消操作。</p>','<button class="primary danger" data-do="execute">永久清理所选文件</button>')
 };
 $('#logo').innerHTML=svg('disk',24);
 window.addEventListener('focus',()=>{
+ if(data.tab===6&&!data.reporting&&!document.querySelector('dialog[open]'))loadReports();
  if(data.tab===4&&!data.working&&!document.querySelector('dialog[open]'))loadProjects()
 });
 $('#help').innerHTML='<button data-do="book">'+svg('log',18)+'开发手册</button>';

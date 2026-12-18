@@ -1041,6 +1041,11 @@ def status():
     return dict(disk=disk(),history=previous,enabled=enabled,legacy=agent_owned() and not morning_schedule(),first=first,rules=[(k,)+v for k,v in RULES.items()])
 def main():
     op=sys.argv[1]
+    if op in ('reports','reportsOn','reportsOff','reportTick'):
+        # The app runs with python -I, which omits the script directory.
+        sys.path.insert(0,str(Path(__file__).resolve().parent))
+        import reports
+        return reports.run(sys.modules[__name__],op)
     if op=='status':return status()
     if op=='finishIntro':return finish_intro()
     if op=='handbook':return dict(text=Path(__file__).with_name('HANDBOOK.md').read_text(encoding='utf-8'))
