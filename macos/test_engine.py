@@ -10,7 +10,7 @@ class Cleanup(unittest.TestCase):
         self.now=time.time()+15*86400
         self.active=set()
         for p in [patch.multiple(e,HOME=h,LIB=h/'Library',DATA=h/'records',ROOTS=[h/'projects'],opened=lambda:self.active,busy_rules=set,
-                                 disk=lambda:dict(free=100,total=200,method='test'),agent_owned=lambda:True),
+                                 disk=lambda:dict(free=100,total=200,method='test'),agent_owned=lambda:True,morning_schedule=lambda:True),
                   patch.object(e.time,'time',lambda:self.now),patch.object(e.time,'sleep',lambda s:None)]:
             p.start();self.addCleanup(p.stop)
         self.c=h/'Library/Caches/go-build/aa'
@@ -30,7 +30,7 @@ class Cleanup(unittest.TestCase):
         self.assertTrue(env.exists() and log.exists() and not self.f.exists() and not py.exists())
         self.assertEqual(e.history()[0]['count'],2)
     def test_recent(self):
-        self.now=self.f.stat().st_mtime+9*86400
+        self.now=self.f.stat().st_mtime
         self.assertEqual(e.scan()[0],{})
     def test_active(self):
         self.active.add(str(self.f))
@@ -60,9 +60,11 @@ class Cleanup(unittest.TestCase):
         (folder/'index').write_text('protected')
         self.assertEqual(len(e.scan()[0]),2)
         self.assertTrue(e.browser_active(folder,{'Google Chrome'}))
-        self.assertEqual(len(e.scan(True)[0]),1)
-        self.assertEqual(e.cleanup(auto=True)['count'],1)
-        self.assertTrue(f.exists())
+        with patch.object(e,'busy_rules',lambda:{'Google Chrome'}):
+            self.assertEqual(len(e.scan(True)[0]),1)
+        self.assertEqual(e.cleanup(auto=True)['count'],2)
+        self.assertFalse(f.exists())
+        self.assertTrue((folder/'index').exists())
     def test_project(self):
         repo=self.base/'projects/test'
         repo.mkdir(parents=True)
@@ -133,7 +135,7 @@ class Cleanup(unittest.TestCase):
         self.put(repo,'.tmp/debug.log')
         then=self.now
         self.now=(repo/'.tmp/debug.log').stat().st_mtime+9*86400
-        self.assertFalse(self.candidates())
+        self.assertTrue(self.candidates())
         self.assertTrue(self.candidates(False))
         self.now=then
         self.active.add(str(repo/'app.py'))
@@ -307,6 +309,7 @@ class Cleanup(unittest.TestCase):
         self.assertTrue(p.exists() and (repo/'.tmp/b-preview.png').exists())
 
     def test_outputs_boundary_and_keep(self):
+        self.active.add(str(self.f))  # Isolate image assertions from the now-due Go fixture.
         repo=self.repo()
         self.put(repo,'.tmp/task/wide-preview.png','.tmp/one-off/临时表.xlsx','.tmp/临时导出-标签.csv')
         e.output_preference('schedule','on')
@@ -323,6 +326,7 @@ class Cleanup(unittest.TestCase):
         self.assertTrue(first.exists())
         self.assertFalse((repo/'.tmp/one-off/临时表.xlsx').exists())
     def test_daily_image_boundary_and_cleanup(self):
+        self.active.add(str(self.f))  # Isolate image assertions from the now-due Go fixture.
         repo=self.repo()
         daily='.tmp/task/项目日报_1216_归还预览.png'
         others=['.tmp/日报.xlsx','.tmp/one-off/临时表.xlsx','.tmp/wide-preview.png',
@@ -344,6 +348,7 @@ class Cleanup(unittest.TestCase):
         self.assertTrue(all((repo/name).exists() for name in others))
 
     def test_daily_image_names_and_manual_keep(self):
+        self.active.add(str(self.f))  # Isolate image assertions from the now-due Go fixture.
         repo=self.repo()
         names=['归还日报.png','项目日报_2026-12-17.JPG','项目日报_20261217_四卡合并预览.webp',
                'daily-report-20261217.jpeg','日报预览.png']
@@ -446,6 +451,80 @@ class Cleanup(unittest.TestCase):
         new=next(x for x in e.output_report()['items'] if x['path']==first['path'])
         self.assertNotEqual(first['fingerprint'],new['fingerprint'])
 
+    def test_output_calendar_and_nested_paths(self):
+        repo=self.repo()
+        (repo/'.gitignore').write_text('outputs/\noutput/\n')
+        imgs={'outputs/thread/业务员日报_修正版/01_个人前14位.png','output/台账全览_20261217.JPG',
+              'outputs/a/b/c/d/e/f/全览.webp','outputs/keep.gif'}
+        protected={'outputs/验收.png','outputs/素材.png','outputs/原图.png','output/logos/ems.png','output/fav-icon/logo.png',
+                   'output/deployment/sales.png','outputs/台账.xlsx','output/合同.jpg','output/logo.png'}
+        self.put(repo,*imgs,*protected)
+        e.output_preference('schedule','on')
+        rows={r['name']:r for r in e.output_report()['items']}
+        e.output_preference(rows['keep.gif']['id'],'keep')
+        imgs.remove('outputs/keep.gif')
+        p=repo/'output/台账全览_20261217.JPG'
+        now=p.stat().st_mtime
+        self.now=now
+        self.assertFalse(self.candidates())
+        midnight=(e.dt.datetime.fromtimestamp(now)+e.dt.timedelta(days=1)).replace(hour=0,minute=0,second=0,microsecond=0).timestamp()
+        self.now=midnight
+        os.utime(p,(midnight+123,now))
+        self.assertEqual(self.candidates(),imgs)
+        self.active.add(str(p))
+        self.assertFalse(self.candidates())
+        self.active.clear()
+        os.utime(p,(now,midnight))
+        self.assertEqual(self.candidates(),imgs-{'output/台账全览_20261217.JPG'})
+        e.output_preference('schedule','off')
+        self.assertFalse(self.candidates())
+        e.output_preference('schedule','on')
+        e.cleanup(auto=True)
+        self.assertTrue(all((repo/f).exists() for f in protected|{'outputs/keep.gif'}))
+        self.assertTrue(p.exists())
+    def test_installer_archive_validation(self):
+        chrome=self.base/'Chrome.app'
+        jarvis=self.base/'Jarvis.app'
+        current=chrome/'Contents/Frameworks/Google Chrome Framework.framework/Versions'
+        version='120.0.3.2'
+        self.put(current,version+'/Google Chrome Framework')
+        (current/'Current').symlink_to(version)
+        token='a'*64
+        cache=e.chrome_downloads()
+        self.put(cache,token)
+        (cache/'metadata.json').write_text(e.json.dumps({'hashes':{token:{'appid':'com.google.chrome'}}}))
+        (chrome/'Contents/Info.plist').write_bytes(e.plistlib.dumps(dict(CFBundleIdentifier='com.google.Chrome',CFBundleShortVersionString=version)))
+        (jarvis/'Contents').mkdir(parents=True)
+        (jarvis/'Contents/Info.plist').write_bytes(e.plistlib.dumps(dict(CFBundleIdentifier='cn.meimengai.jianghujarvis',CFBundleVersion='7')))
+        self.put(e.jarvis_downloads(),'JarvisMac-6.zip','JarvisMac-8.zip')
+        self.put(e.jarvis_downloads().parent,'Installation/JarvisMac-6.zip')
+        with patch.multiple(e,CHROME_APP=chrome,JARVIS_APP=jarvis):
+            self.assertFalse(e.installed_chrome_download(cache/token))
+            (cache.parent/'updater.log').write_text(version+' '+token)
+            self.assertTrue(e.installed_chrome_download(cache/token))
+            (cache.parent/'updater.log').write_text('other')
+            e.cleanup(auto=True)
+        self.assertTrue((cache/token).exists())
+        self.assertTrue((e.jarvis_downloads()/'JarvisMac-8.zip').exists())
+        self.assertFalse((e.jarvis_downloads()/'JarvisMac-6.zip').exists())
+        self.assertTrue((e.jarvis_downloads().parent/'Installation/JarvisMac-6.zip').exists())
+    def test_morning_caches(self):
+        valid={'Caches/pnpm/v11/metadata-full/registry.npmjs.org/@types/node.jsonl',
+               'Logs/com.openai.codex/2026/12/17/codex-desktop-123.log','Logs/Claude/ssh.log',
+               'Application Support/Google/GoogleUpdater/updater.log.old'}
+        keep={'Caches/pnpm/lockfile-verified.jsonl','Logs/Claude/current.log',
+              'Caches/pnpm/v11/metadata/other/index.jsonl','Application Support/Google/GoogleUpdater/updater.log',
+              'Application Support/Google/GoogleUpdater/crx_cache/'+'a'*64}
+        self.put(e.LIB,*valid,*keep)
+        with patch.object(e,'morning_schedule',lambda:False):
+            self.assertEqual(e.cleanup(auto=True)['status'],'已关闭')
+        self.active.add(str(e.LIB/'Logs/Claude/ssh.log'))
+        with patch.object(e,'busy_rules',lambda:{'pnpm','updaterlog'}):
+            self.assertEqual(e.cleanup(auto=True)['count'],2)
+        self.active.clear()
+        self.assertEqual(e.cleanup(auto=True)['count'],3)
+        self.assertTrue(all((e.LIB/f).exists() for f in keep))
+        self.assertTrue(all(not (e.LIB/f).exists() for f in valid))
     def test_output_workspace(self):
         top=self.base/'Documents/ChatGPT'
         project=top/'项目'

@@ -26,4 +26,7 @@ assert.match(ctx.coachSummary(rows.slice(2)),/符合清理规则 0 个/);
 assert.equal(ctx.coachQuery('你有扫描吗？怎么就没有待清理的？').label,'全部候选');
 assert.equal(ctx.coachQuery('虚拟机怎么维护？'),null);
 assert.equal(ctx.coachQuery('查缓存').keys.includes('log'),false);
+assert(ctx.coachQuery('查日志').keys.includes('devlog'));
+assert(ctx.coachQuery('查缓存').keys.includes('chrome_download'));
+assert(ctx.coachQuery('查pnpm缓存').keys.includes('pnpm'));
 console.log('Coach commands, query scope and eligibility passed');

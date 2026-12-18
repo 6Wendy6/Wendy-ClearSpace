@@ -25,15 +25,21 @@ EXTRA_ROOTS = [HOME/'Developer', HOME/'Projects', HOME/'Code', HOME/'Documents/P
 ROOTS += EXTRA_ROOTS
 # Global cache rules are separate from project rules.
 RULES = {
- 'daily_image':('日报图片','按文件名识别的日报图与日报预览图',3,False),
+ 'output_image':('输出图片','项目 output / outputs 下的图片，跳过长期保留、原件和交付资料',0,False),
+ 'pnpm':('pnpm 元数据','仅 npm 公共源的包信息缓存，不动依赖与锁文件',0,True),
+ 'devlog':('开发工具旧日志','已关闭的 Codex 桌面日志和指定 Claude 日志',0,True),
+ 'updaterlog':('更新历史日志','仅 GoogleUpdater 已轮换的两种旧日志',0,True),
+ 'chrome_download':('Chrome 更新下载缓存','仅能核实已安装版本的下载包',0,True),
+ 'jarvis':('江湖贾维斯更新缓存','仅已安装版本的归档包，不动待安装文件',0,True),
+ 'daily_image':('日报图片','.tmp 下按文件名识别的日报图片',3,False),
  'oneoff':('其他一次性文件','其他预览图、明确的一次性输出及手动标记文件',7,False),
- 'go':('Go 编译缓存','仅匹配 Go 生成的哈希文件',10,True),
- 'python':('Python 字节码','仅限用户缓存目录内的 .pyc',10,True),
+ 'go':('Go 编译缓存','仅匹配 Go 生成的哈希文件',0,True),
+ 'python':('Python 字节码','仅限用户缓存目录内的 .pyc',0,True),
  'swift':('Swift 编译缓存','仅 .build/swiftcache 和 Xcode 模块缓存',1,False),
  'temp':('项目临时文件','仅 Git 已忽略的 .tmp 内的调试日志和缓存',3,False),
  'testcache':('pytest 测试缓存','仅 nodeids 和 stepwise',3,False),
  'release':('发布步骤日志','仅 release-flow 下的数字步骤日志，保留回执和发布包',7,False),
- 'web':('浏览器页面缓存','仅在 Chrome、Codex 或 Claude 退出后识别对应缓存',3,False),
+ 'web':('浏览器页面缓存','仅在 Chrome、Codex 或 Claude 退出后识别对应缓存',0,True),
  'log':('开发工具日志','仅保留期外的 Codex 和 Claude 普通日志',7,False),
 }
 AUTO = {k for k,v in RULES.items() if v[3]}
@@ -80,11 +86,103 @@ def opened():
     names={os.fsdecode(x[1:]) for x in r.stdout.splitlines() if x.startswith(b'n/')}
     if r.returncode or len(names)<5:raise ValueError('未能核对正在使用的文件，已跳过清理')
     return names
+MORNING={'Hour':8,'Minute':0}
+CHROME_APP=Path('/Applications/Google Chrome.app')
+JARVIS_APP=Path('/Applications/江湖贾维斯.app')
+def chrome_downloads():
+    return LIB/'Application Support/Google/GoogleUpdater/crx_cache'
+def jarvis_downloads():
+    return LIB/'Caches/cn.meimengai.jianghujarvis/org.sparkle-project.Sparkle/PersistentDownloads'
+
+def bounded_file(path,limit):
+    if path.resolve()!=path or not path.is_file() or path.stat().st_size>limit:
+        raise ValueError('无法核对文件')
+    with path.open('rb') as src:return src.read(limit+1)
+
+def installed_chrome_download(p):
+    # A hash alone is not evidence that this is Chrome or that installation succeeded.
+    try:
+        root=chrome_downloads()
+        if p.parent!=root or not re.fullmatch('[0-9a-f]{64}',p.name):return False
+        meta=json.loads(bounded_file(root/'metadata.json',1024*1024))
+        if meta['hashes'][p.name]['appid'].lower()!='com.google.chrome':return False
+        info=CHROME_APP/'Contents/Info.plist'
+        pl=plistlib.loads(bounded_file(info,1024*1024))
+        version=pl['CFBundleShortVersionString']
+        current=CHROME_APP/'Contents/Frameworks/Google Chrome Framework.framework/Versions/Current'
+        if pl['CFBundleIdentifier']!='com.google.Chrome' or not re.fullmatch(r'\d+(\.\d+){3}',version):return False
+        if os.readlink(current)!=version or not (current/'Google Chrome Framework').is_file():return False
+        if info.stat().st_ctime<p.stat().st_mtime:return False
+        for name in ('updater.log','updater.log.old'):
+            log=root.parent/name
+            if not log.exists():continue
+            for line in bounded_file(log,4*1024*1024).splitlines():
+                if p.name.encode() in line and version.encode() in line:return True
+    except (OSError,ValueError,TypeError,AttributeError,KeyError,RuntimeError,plistlib.InvalidFileException):pass
+    return False
+
+def jarvis_completed(p):
+    # Only versioned archives whose build is already installed. Never enter Installation.
+    try:
+        match=re.fullmatch(r'(?:JarvisMac|江湖贾维斯)[-_](\d{1,9})\.(?:zip|dmg)',p.name)
+        if not match:return False
+        info=plistlib.loads(bounded_file(JARVIS_APP/'Contents/Info.plist',1024*1024))
+        return (info['CFBundleIdentifier'].lower()=='cn.meimengai.jianghujarvis' and
+                int(info['CFBundleVersion'])>=int(match[1]))
+    except (OSError,TypeError,ValueError,KeyError,AttributeError,RuntimeError,plistlib.InvalidFileException):return False
+
+def extra_checks(k,p):
+    if k=='chrome_download':return installed_chrome_download(p)
+    if k=='jarvis':return jarvis_completed(p)
+    return True
+
+def dependency_notes(owners):
+    # Equal lockfiles signal a review opportunity, not identical runtime state.
+    groups={}
+    for repo in owners:
+        if not regular_dir(repo/'node_modules'):continue
+        for lock in ('pnpm-lock.yaml','package-lock.json','yarn.lock'):
+            if not (repo/lock).is_file():continue
+            try:
+                key=(lock,hashlib.sha256(bounded_file(repo/lock,16*1024*1024)).digest(),
+                     hashlib.sha256(bounded_file(repo/'package.json',1024*1024)).digest())
+                groups.setdefault(key,[]).append(repo)
+            except (OSError,ValueError,RuntimeError):pass
+            break
+    return [paths for paths in groups.values() if len(paths)>1]
+
+def maintenance_notes(owners):
+    notes=[]
+    for paths in dependency_notes(owners):
+        notes.append('依赖清单和锁文件相同，保留各自安装 · '+'、'.join(str(p.relative_to(HOME)) for p in paths))
+    runtime=HOME/'.cache/codex-runtimes'
+    try:
+        if regular_dir(runtime):
+            names=[p.name for p in runtime.iterdir() if not p.name.startswith('.') and regular_dir(p)]
+            if names:notes.append('Codex 运行环境保留 · '+'、'.join(sorted(names)))
+        versions=CHROME_APP/'Contents/Frameworks/Google Chrome Framework.framework/Versions'
+        if versions.is_dir():
+            current=os.readlink(versions/'Current')
+            old=[p.name for p in versions.iterdir() if re.fullmatch(r'\d+(\.\d+){3}',p.name) and p.name!=current]
+            if old:notes.append('Chrome 历史版本由更新程序管理 · '+'、'.join(sorted(old)))
+        staging=jarvis_downloads().parent/'Installation'
+        if regular_dir(staging) and any(staging.iterdir()):notes.append('江湖贾维斯有安装暂存目录，保留待更新程序处理')
+    except (OSError,RuntimeError):notes.append('部分软件版本无法核实，已保留')
+    return notes
+
+
 def busy_rules():
     r=cmd(['/bin/ps','-axo','comm'])
     if r.returncode:raise ValueError('无法核实编译进程')
     names={os.path.basename(os.fsdecode(v).strip()) for v in r.stdout.splitlines()}
     blocked=set()
+    args=cmd(['/bin/ps','-axo','args='])
+    if args.returncode or not args.stdout.strip() or not names:raise ValueError('无法核实缓存使用状态')
+    if names & {'pnpm','pnpx','pnpm.cjs'} or any(re.search(rb'(?:^|[/ ])pnpm(?:[.]c?js)?(?: |$)',line[:512]) for line in args.stdout.splitlines()):blocked.add('pnpm')
+    if any(n.startswith(('GoogleUpdater','Google Updater','GoogleSoftwareUpdate','ksinstall')) for n in names):
+        blocked.update(('chrome_download','updaterlog'))
+    if names & {'Updater','Autoupdate','JarvisMac','江湖贾维斯','Installer Launcher'}:blocked.add('jarvis')
+    if any(n.startswith(('ChatGPT','Codex Helper')) for n in names):blocked.add('Codex')
     if names & {'go','compile','gopls','link','cgo'}:blocked.add('go')
     if any(n.startswith(('swift','clang','xcodebuild')) for n in names):blocked.add('swift')
     if names & {'com.docker.backend','Docker Desktop'}:blocked.add('desktop')
@@ -111,12 +209,12 @@ def projects(warnings):
                     and not (p/s).is_symlink()]
 # The UI, dry run and launchd worker share this policy.
 PROJECT_RULES = (
-    ('temp','.tmp',10,'仅自动处理明确命名的编译缓存与调试日志'),
-    ('swift','.build/swiftcache',10,'仅 .pcm 和 .swiftmodule'),
-    ('testcache','.pytest_cache/v/cache',10,'仅 nodeids 和 stepwise，不清除失败记录'),
+    ('temp','.tmp',0,'仅自动处理明确命名的编译缓存与调试日志'),
+    ('swift','.build/swiftcache',0,'仅 .pcm 和 .swiftmodule'),
+    ('testcache','.pytest_cache/v/cache',0,'仅 nodeids 和 stepwise，不清除失败记录'),
     ('release','artifacts/release-flow',None,'仅手动处理发布步骤的数字日志'),
 )
-AUTO_DAYS = {k:days for k,rel,days,desc in PROJECT_RULES if days}
+AUTO_DAYS = {k:days for k,rel,days,desc in PROJECT_RULES if days is not None}
 MODES = ('auto','manual','protect')
 REVIEW = {
     'node_modules':'保留依赖，先核实主项目、锁文件及运行引用',
@@ -428,14 +526,16 @@ BUSINESS=re.compile(r'核对|统计|对账|结算|明细|清单|通知|订单|�
 PREVIEW=re.compile(r'(?:^|[-_ .])(?:preview|test-screenshot|debug-screenshot|temp-preview)(?:[-_ .][0-9-]{1,16})?$|(?:预览图?|临时截图|调试截图|测试截图)(?:[-_ ]?[0-9-]{1,16})?$',re.I)
 ONCE_NAME=re.compile(r'^(?:一次性|临时预览|临时导出|one[-_]?off|temp[-_]preview)[-_ ]',re.I)
 
-OUTPUT_RULES = {'daily_image','oneoff'}
+OUTPUT_RULES = {'output_image','daily_image','oneoff'}
 # Only the image name can establish that it is a daily report, never a parent folder.
 DAILY_IMAGE = re.compile(
     r'(?:日报|(?:^|[-_ .])daily[-_ ]report)(?:图|卡片)?'
     r'(?:[-_ ]?(?:20[0-9]{2}[-_.]?)?(?:0[1-9]|1[0-2])[-_.]?(?:0[1-9]|[12][0-9]|3[01]))?'
     r'(?:[-_ ]?(?:归还|速览|四卡合并|合并)?(?:预览图?|preview))?$',re.I)
 
-def output_rule(rel):
+def output_rule(rel,root=None):
+    if root and root.name in ('outputs','output') and ONE_TYPES.get(rel.suffix.lower())=='图片':
+        return 'output_image'
     if (ONE_TYPES.get(rel.suffix.lower())=='图片' and DAILY_IMAGE.search(rel.stem)
         and not BUSINESS.search(str(rel))):
         return 'daily_image'
@@ -466,7 +566,8 @@ def output_roots(owners,cfg,warnings):
             known.add(root)
             problem='' if repo not in g['invalid'] and verified(repo,rel) else 'Git 未忽略、已跟踪或来源异常'
             yield root,repo,g,problem
-    for top,pattern in ((HOME/'Documents/ChatGPT','*/outputs'),(HOME/'Documents/Codex','*/*/outputs')):
+    for top,pattern in ((HOME/'Documents/ChatGPT','*/outputs'),(HOME/'Documents/Codex','*/*/outputs'),
+                        (HOME/'Documents/ChatGPT','*/output'),(HOME/'Documents/Codex','*/*/output')):
         if not regular_dir(top):continue
         for root in top.glob(pattern):
             if root in known or not regular_dir(root) or any(
@@ -482,10 +583,15 @@ def output_roots(owners,cfg,warnings):
 
 def oneoff_class(rel,tag,version,rule):
     if KEEP_WORDS.search(str(rel)):return 'protected','验收、交付或受保护资料'
+    if rule=='output_image':
+        if re.search(r'logo|favicon|appicon|水印|图标|商标|标识',rel.stem,re.I) or any(part.lower() in ('assets','static','logo','logos','icon','icons','deployment','deploy','release','releases','dist','图标','标识','发布','生产','原图','产品图','attachments','source-images','resources','public','src','source','raw','originals','photos','images-source','inputs','attachments','deliverables','evidence','原始数据','资源','交付物') for part in rel.parts[:-1]):
+            return 'protected','素材或源文件目录'
     if tag=='keep':return 'keep','已设为长期保留'
     if tag:
         if tag==version:return 'once','已手动标记为一次性'
         return 'review','标记后文件已变化，需重新核对'
+    if rule=='output_image':
+        return 'once','项目输出图片，次日到期，查看不延长保留期'
     if BUSINESS.search(str(rel)):return 'review','可能是业务资料，需确认用途'
     if rule=='daily_image':return 'once','文件名匹配日报图片或日报预览图'
     if rel.parts[0] in ('one-off','一次性') or ONCE_NAME.search(rel.stem):
@@ -508,7 +614,7 @@ def output_files(owners,active,mounts,warnings,cfg,browse=False):
             if '.git' in sub+files or not regular_dir(folder):
                 sub.clear()
                 continue
-            sub[:]=[n for n in sub if len(folder.relative_to(root).parts)<5 and not n.startswith('.')
+            sub[:]=[n for n in sub if (root.name!='.tmp' or len(folder.relative_to(root).parts)<5) and not n.startswith('.')
                     and n.casefold() not in EXCLUDE and not n.endswith(('.app','.bundle','.framework','.db','.photoslibrary'))
                     and not (folder/n).is_symlink()]
             for name in files:
@@ -516,6 +622,7 @@ def output_files(owners,active,mounts,warnings,cfg,browse=False):
                 suffix=p.suffix.lower()
                 view_only=browse and suffix in BROWSE_TYPES
                 if name.startswith(('.','~$')) or (not view_only and suffix not in ONE_TYPES):continue
+                if len(folder.relative_to(root).parts)>5 and ONE_TYPES.get(suffix)!='图片':continue
                 if view_only and re.search(r'private|token|secret|credential|password|account|cookie|session|auth|config|settings|package(-lock)?[.]json|密钥|密码|账号',str(p.relative_to(root)),re.I):continue
                 try:st=p.lstat()
                 except OSError:continue
@@ -524,15 +631,15 @@ def output_files(owners,active,mounts,warnings,cfg,browse=False):
                 pathkey=key_for(p)
                 version=key_for(str(ident(st)[:-1])+(g['id'] if g else ''))
                 tag=cfg.get('marks',{}).get(pathkey)
-                rule=output_rule(rel)
+                rule=output_rule(rel,root)
                 days=RULES[rule][2]
                 kind,why=('protected','仅供浏览，不参与清理') if view_only else oneoff_class(rel,tag,version,rule)
                 if problem:kind,why='protected',problem
                 offline=bool(getattr(st,'st_flags',0)&0x40000000)
                 if offline:kind,why='protected','未下载的云端文件'
                 uid=key_for('once:'+pathkey+str(ident(st))+(g['id'] if g else '')+mode)
-                last=max(st.st_ctime,st.st_atime,st.st_mtime)
-                old=old_enough(st,now,days)
+                last=last_change(st,rule)
+                old=old_enough(st,now,days,rule)
                 ready=kind=='once' and old and not busy and not problem
                 row=dict(id=uid,project=g['name'] if g else root.parent.name,mode=mode,path=str(p),name=name,
                          type=BROWSE_TYPES[suffix] if view_only else ONE_TYPES[suffix],kind=kind,why=why,busy=busy,ready=ready,marked=bool(tag),
@@ -582,17 +689,21 @@ def output_entries(owners,active,mounts,warnings,auto):
 def scopes(auto,warnings,owners,mounts):
     yield 'go',LIB/'Caches/go-build',None
     yield 'python',LIB/'Caches/com.apple.python',None
-    if not auto:
-        yield 'swift',LIB/'Developer/Xcode/DerivedData/ModuleCache.noindex',None
-        for name in ('com.openai.codex','Claude'):
-            yield 'log',LIB/'Logs'/name,None
-        chrome=LIB/'Caches/Google/Chrome'
-        profiles=[chrome/'Default',LIB/'Caches/Codex/Default',LIB/'Caches/Codex/Default/Partitions/codex-browser-app',
-                  LIB/'Application Support/Claude']
-        if regular_dir(chrome):profiles.extend(p for p in chrome.glob('Profile *') if re.fullmatch(r'Profile [0-9]+',p.name))
-        for profile in profiles:
-            for suffix in ('Cache/Cache_Data','Code Cache/js','Code Cache/wasm','Cache.noindex/Cache_Data'):
-                yield 'web',profile/suffix,None
+    yield 'pnpm',LIB/'Caches/pnpm',None
+    yield 'chrome_download',chrome_downloads(),None
+    yield 'jarvis',jarvis_downloads(),None
+    yield 'updaterlog',chrome_downloads().parent,None
+    for name in ('com.openai.codex','Claude'):
+        yield 'devlog',LIB/'Logs'/name,None
+        if not auto:yield 'log',LIB/'Logs'/name,None
+    if not auto:yield 'swift',LIB/'Developer/Xcode/DerivedData/ModuleCache.noindex',None
+    chrome=LIB/'Caches/Google/Chrome'
+    profiles=[chrome/'Default',LIB/'Caches/Codex/Default',LIB/'Caches/Codex/Default/Partitions/codex-browser-app',
+              LIB/'Application Support/Claude']
+    if regular_dir(chrome):profiles.extend(p for p in chrome.glob('Profile *') if re.fullmatch(r'Profile [0-9]+',p.name))
+    for profile in profiles:
+        for suffix in ('Cache/Cache_Data','Code Cache/js','Code Cache/wasm','Cache.noindex/Cache_Data'):
+            yield 'web',profile/suffix,None
     if mounts is None:
         warnings.add('无法核实本机容器挂载，已跳过项目文件')
         return
@@ -606,6 +717,12 @@ def scopes(auto,warnings,owners,mounts):
 def format_ok(k,rel):
     name=rel.name
     if name.startswith('.') or any(part.casefold() in EXCLUDE for part in rel.parts):return False
+    if k=='pnpm':return bool(re.fullmatch(r'v[0-9]+/(?:metadata|metadata-full)/registry[.]npmjs[.]org/(?:@[a-zA-Z0-9._-]+/)?[a-zA-Z0-9_@-][a-zA-Z0-9._-]*[.]jsonl',str(rel)))
+    if k=='devlog':return (str(rel) in ('main.log','swift.log','ssh.log','cowork_vm_node.log','claude.ai-web.log','remote-control.log')
+                           or bool(re.fullmatch(r'20[0-9]{2}/[01][0-9]/[0-3][0-9]/codex-desktop-[a-zA-Z0-9._-]+[.]log',str(rel))))
+    if k=='updaterlog':return str(rel) in ('updater.log.old','updater_history.jsonl.old')
+    if k=='chrome_download':return len(rel.parts)==1 and bool(re.fullmatch('[0-9a-f]{64}',name))
+    if k=='jarvis':return name.endswith(('.zip','.dmg'))
     if k=='go':return bool(re.fullmatch(r'[a-f0-9]{2}/[a-f0-9]{64}-[ad]',str(rel))) and rel.parts[0]==name[:2]
     if k=='python':return bool(re.fullmatch(r'.+[.]cpython-[0-9]+(?:[.]opt-[0-9]+)?[.]pyc',name))
     if k=='swift':return name.endswith(('.pcm','.swiftmodule'))
@@ -619,12 +736,17 @@ def format_ok(k,rel):
     return False
 def ident(st):
     return (st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns,st.st_atime_ns)
-def old_enough(st,now,days):
-    return max(st.st_mtime,st.st_atime,st.st_ctime)<now-days*DAY
+def last_change(st,k):
+    if k=='output_image':return max(st.st_mtime,st.st_ctime,getattr(st,'st_birthtime',0))
+    return max(st.st_mtime,st.st_atime,st.st_ctime)
+def old_enough(st,now,days,k=None):
+    # Zero denotes the preceding local calendar day, including across DST changes.
+    cutoff=now-days*DAY if days else dt.datetime.fromtimestamp(now).replace(hour=0,minute=0,second=0,microsecond=0).timestamp()
+    return last_change(st,k)<cutoff
 def eligible(st,k,now):
     return (stat.S_ISREG(st.st_mode) and st.st_nlink==1 and st.st_uid==os.getuid()
-            and old_enough(st,now,RULES[k][2]))
-def scan(auto=False):
+            and old_enough(st,now,RULES[k][2],k))
+def scan(auto=False,notes=None):
     warnings=set()
     seen=set()
     entries={}
@@ -634,14 +756,17 @@ def scan(auto=False):
     prefs=modes()
     mounts=bind_paths()
     owners=catalog(warnings,prefs)[1]
+    if auto and notes is not None:notes.extend(maintenance_notes(owners))
     entries.update(output_entries(owners,active,mounts,warnings,auto))
     for k,root,repo in scopes(auto,warnings,owners,mounts):
         if not regular_dir(root):continue
-        if k=='web' and browser_active(root,blocked):continue
+        if k=='web' and browser_active(root,blocked):
+            warnings.add('浏览器或应用运行中，已跳过对应页面缓存')
+            continue
         if k in blocked:
             warnings.add(RULES[k][0]+'正在使用，已跳过')
             continue
-        if k!='log' and any(v==str(root) or v.startswith(str(root)+'/') for v in active):
+        if k not in ('log','devlog','updaterlog') and any(v==str(root) or v.startswith(str(root)+'/') for v in active):
             warnings.add(RULES[k][0]+'有文件正在使用，已跳过该目录')
             continue
         if repo and project_block(repo,active,mounts):continue
@@ -649,7 +774,8 @@ def scan(auto=False):
         def fail(e):warnings.add('部分缓存无法读取，已跳过')
         for d,sub,files in os.walk(root,onerror=fail):
             folder=Path(d)
-            if repo and '.git' in sub+files:
+            if k in ('updaterlog','chrome_download'):sub.clear()
+            if '.git' in sub+files:
                 sub.clear()
                 continue
             sub[:]=[n for n in sub if not n.startswith('.') and n.casefold() not in EXCLUDE and not n.startswith('.env') and
@@ -659,7 +785,8 @@ def scan(auto=False):
                 if p in seen or str(p) in active or not format_ok(k,p.relative_to(root)):continue
                 try:st=p.lstat()
                 except OSError:continue
-                if not eligible(st,k,now):continue
+                if not eligible(st,k,now) or not extra_checks(k,p):continue
+                if k=='devlog' and (root.name=='Claude')!=(p.parent==root):continue
                 if repo and auto and (k not in AUTO_DAYS or not project_auto(k,p.relative_to(root)) or not old_enough(st,now,AUTO_DAYS[k])):continue
                 seen.add(p)
                 matches.append((p,st))
@@ -670,7 +797,8 @@ def scan(auto=False):
         entries[h.hexdigest()]=(k,root,repo,matches)
     return entries,sorted(warnings)
 def preview(auto=False):
-    entries,warnings=scan(auto)
+    notes=[]
+    entries,warnings=scan(auto,notes)
     result=[]
     for uid,(k,root,repo,files) in entries.items():
         name,desc,days,global_auto=RULES[k]
@@ -678,7 +806,7 @@ def preview(auto=False):
         elif repo and auto:days=AUTO_DAYS[k]
         result.append(dict(id=uid,key=k,name=name,desc=desc,days=days,auto=global_auto or auto,project=str(repo) if repo else None,root=str(root),count=len(files),
            size=sum(s.st_blocks*512 for p,s in files),files=[[str(p.relative_to(root)),s.st_blocks*512] for p,s in files]))
-    return dict(groups=sorted(result,key=lambda g:-g['size']),warnings=warnings,disk=disk(),at=stamp())
+    return dict(groups=sorted(result,key=lambda g:-g['size']),warnings=warnings,notes=notes,disk=disk(),at=stamp())
 def unlink_checked(p,expected,k,now):
     # Walk by directory descriptors so a replaced ancestor cannot redirect a removal.
     flags=os.O_RDONLY|os.O_NOFOLLOW|os.O_DIRECTORY
@@ -691,16 +819,18 @@ def unlink_checked(p,expected,k,now):
             os.close(fd)
             fd=child
         st=os.stat(parts[-1],dir_fd=fd,follow_symlinks=False)
-        if ident(st)!=ident(expected) or not eligible(st,k,now):return False
+        if not extra_checks(k,p) or ident(st)!=ident(expected) or not eligible(st,k,now):return False
         os.unlink(parts[-1],dir_fd=fd)
         return True
     finally:os.close(fd)
 def cleanup(ids=None,auto=False):
     lock=locked()
     try:
-        if auto and not agent_owned():return dict(status='已关闭')
+        if auto and not morning_schedule():return dict(status='已关闭')
         if (DATA/'history.writing').exists():raise ValueError('上次记录未写完，已暂停清理')
-        entries,warnings=scan(auto)
+        notes=[]
+        entries,warnings=scan(auto,notes)
+        warnings=set(warnings)
         wanted=set(entries) if auto else set(ids or [])
         if not auto and (not wanted or not wanted.issubset(entries)):
             raise ValueError('清单已改变或有文件正在使用，请重新扫描后选择。')
@@ -727,7 +857,7 @@ def cleanup(ids=None,auto=False):
                     skipped+=len(files)
                     continue
             focus=str(repo or root)
-            if k in busy or (k=='web' and browser_active(root,busy)) or (k!='log' and any(n==focus or n.startswith(focus+'/') for n in active)):
+            if k in busy or (k=='web' and browser_active(root,busy)) or (k not in ('log','devlog','updaterlog') and any(n==focus or n.startswith(focus+'/') for n in active)):
                 skipped+=len(files)
                 continue
             n=0
@@ -744,16 +874,18 @@ def cleanup(ids=None,auto=False):
         after=disk()
         row=dict(at=stamp(),auto=auto,count=count,skipped=skipped,details=summary,before=before['free'],
                  after=after['free'],delta=after['free']-before['free'] if count and before['method']==after['method'] else None,
-                 warnings=warnings)
+                 warnings=sorted(warnings),notes=notes)
         record(row)
         return row
     finally:os.close(lock)
 def agent_owned():
-    if not AGENT.is_file() or AGENT.is_symlink():return False
+    if not AGENT.is_file() or AGENT.is_symlink() or AGENT.stat().st_nlink!=1 or AGENT.stat().st_uid!=os.getuid():return False
     pl=plistlib.loads(AGENT.read_bytes())
     return pl.get('Label')==LABEL and pl.get('ProgramArguments')==[str(BINARY),'--daily']
+def morning_schedule():
+    return agent_owned() and plistlib.loads(AGENT.read_bytes()).get('StartCalendarInterval')==MORNING
 def scheduled():
-    return agent_owned() and cmd(['/bin/launchctl','print',DOMAIN+'/'+LABEL]).returncode==0
+    return morning_schedule() and cmd(['/bin/launchctl','print',DOMAIN+'/'+LABEL]).returncode==0
 def toggle(enable):
     fd=locked()
     try:
@@ -764,12 +896,18 @@ def toggle(enable):
             if not BINARY.is_file() or BINARY.resolve()!=BINARY:raise ValueError('请先将空间管家安装到个人应用程序文件夹')
             AGENT.parent.mkdir(mode=0o700,exist_ok=True)
             if not regular_dir(AGENT.parent):raise ValueError('无法验证计划任务目录')
+            if AGENT.exists() and not morning_schedule():
+                if loaded and cmd(['/bin/launchctl','bootout',DOMAIN+'/'+LABEL]).returncode:
+                    raise ValueError('无法更新旧清理计划')
+                loaded=False
+                pl=plistlib.loads(AGENT.read_bytes())
+                pl['StartCalendarInterval']=MORNING
+                with AGENT.open('wb') as f:plistlib.dump(pl,f)
             if not AGENT.exists():
                 with AGENT.open('xb') as f:
                     plistlib.dump(dict(Label=LABEL,ProgramArguments=[str(BINARY),'--daily'],
-                      StartCalendarInterval=dict(Hour=10,Minute=30),ProcessType='Background',LowPriorityIO=True),f)
+                      StartCalendarInterval=MORNING,ProcessType='Background',LowPriorityIO=True),f)
             if not loaded and cmd(['/bin/launchctl','bootstrap',DOMAIN,AGENT]).returncode:
-                if agent_owned():AGENT.unlink()
                 raise ValueError('无法启动每日任务，请检查系统设置中的登录项与扩展')
         else:
             if loaded and cmd(['/bin/launchctl','bootout',DOMAIN+'/'+LABEL]).returncode:
@@ -868,7 +1006,7 @@ def status():
     previous=history()
     enabled=scheduled()
     first=not previous and not enabled and not (DATA/'intro-v1').exists()
-    return dict(disk=disk(),history=previous,enabled=enabled,first=first,rules=[(k,)+v for k,v in RULES.items()])
+    return dict(disk=disk(),history=previous,enabled=enabled,legacy=agent_owned() and not morning_schedule(),first=first,rules=[(k,)+v for k,v in RULES.items()])
 def main():
     op=sys.argv[1]
     if op=='status':return status()

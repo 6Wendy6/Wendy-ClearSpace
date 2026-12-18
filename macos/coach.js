@@ -24,13 +24,13 @@ function coachQuery(text,previous){
   return {label:(daily?'日报':'')+(types.join('、')||'项目输出'),types,daily,text}
  }
  if(/缓存/.test(q)){
-  const tool=[['python','python'],['pytest','testcache'],['swift','swift'],['xcode','swift'],['go','go'],['浏览器','web']].find(([term])=>q.includes(term));
+  const tool=[['pnpm','pnpm'],['python','python'],['pytest','testcache'],['swift','swift'],['xcode','swift'],['go','go'],['浏览器','web']].find(([term])=>q.includes(term));
   if(tool)return {label:tool[0]+' 缓存',keys:[tool[1]]}
  }
  if(/缓存|日志|临时文件/.test(q)){
   const keys=[];
-  if(/缓存/.test(q))keys.push('go','python','swift','web','testcache');
-  if(/日志/.test(q))keys.push('log','release');
+  if(/缓存/.test(q))keys.push('go','python','swift','web','testcache','pnpm','chrome_download','jarvis');
+  if(/日志/.test(q))keys.push('log','release','updaterlog','devlog','temp');
   if(/临时文件/.test(q))keys.push('temp');
   return {label:[/缓存/.test(q)?'缓存':'',/日志/.test(q)?'日志':'',/临时文件/.test(q)?'临时文件':''].filter(Boolean).join('、'),keys}
  }
@@ -49,10 +49,10 @@ function coachFiles(report,query){
  const matches=projects.filter(name=>name.length>=2&&query.text.toLowerCase().includes(name.toLowerCase()));
  const names=matches.filter(name=>!matches.some(other=>other!==name&&other.includes(name)));
  const rows=report.items.filter(x=>(!query.types.length||query.types.includes(x.type))&&
-  (!query.daily||x.name.includes('日报')||x.rule==='daily_image')&&(!names.length||names.includes(x.project)));
+  (!query.daily||(x.path||x.name).includes('日报')||x.rule==='daily_image')&&(!names.length||names.includes(x.project)));
  return {scope:(names.length?names.join('、')+' · ':'全部项目 · ')+query.label,rows:rows.map(x=>{
   const state=coachStatus(x),allowed=state==='可清理';
-  const reason=x.kind==='once'?x.why+' · '+(x.busy||('闲置 '+x.age+' 天，须超过 '+x.days+' 天')):x.why;
+  const reason=x.kind==='once'?x.why+' · '+(x.busy||(x.days===0?(x.old?'昨天及以前':'今天生成，次日到期'):'闲置 '+x.age+' 天，须超过 '+x.days+' 天')):x.why;
   return {id:x.id,name:x.name,size:x.size,root:x.root,count:1,desc:reason,days:x.days,
           files:[[x.path.slice(x.root.length+1),x.size]],state,allowed,reason,file:x}
  })}
@@ -79,9 +79,9 @@ function answer(question,groups,disk){
  if(/虚拟机|docker|colima|数据库|数据卷|容器/.test(q))return '我会保留虚拟机、数据库和所有卷。未挂载的卷也可能有数据。先查项目来源、停用时间与恢复测试，再逐卷决定。开发手册里有维护流程。';
  if(/新项目|添加项目|扫描目录|发现项目|增加项目|合并项目|项目规则/.test(q))return '在「项目规则 → 扫描目录」添加常用的开发文件夹。打开工具、刷新项目或执行每日计划时，会自动查找四层内的 Git 项目。相同仓库的工作树共用一条规则。新增扫描目录默认仅手动。';
  if(/main|提交|推送|github|分支|发布|上线|worktree/.test(q))return '每次更新测试通过后推送代码，按仓库流程合并到 main，确认远端版本再上线。核实上线、工作区及运行进程后才移除专用工作树。向导不会替你更改 Git。';
- if(/预览|3天|三天|7天|七天/.test(q))return '在「一次性文件」查看识别结果。日报图闲置超过 3 天，其他一次性文件超过 7 天才到期。项目允许且两个开关都打开时才自动清理。普通表格需手动标记，验收与审批资料受保护。';
+ if(/预览|3天|三天|7天|七天/.test(q))return '在「一次性文件」查看识别结果。output 和 outputs 下的图片次日到期，.tmp 日报图闲置超过 3 天，其他一次性文件超过 7 天才到期。项目允许且两个开关都打开时才自动清理。普通表格需手动标记，验收与审批资料受保护。';
  if(/临时|中间|项目|\.tmp|依赖|node_modules/.test(q))return '调试日志、临时截图、测试报告和中间包统一放在已忽略的 .tmp/。任务结束只清本次产物。这里仅列出指定的旧缓存与日志，保留依赖、源码、回执和备份。';
- if(/自动|每天|定时/.test(q))return '本次操作不会开启定时任务。在「自动清理」中可以先预览，再单独授权每天 10:30 清除闲置超过 10 天的指定缓存。';
+ if(/自动|每天|定时/.test(q))return '本次操作不会开启定时任务。在「自动清理」中可以先预览，再单独授权每天 08:00 清除昨天及更早的指定缓存、日志和已启用的输出图片。';
  if(/不删|取消|退出|跳过|不清/.test(q))return '可以直接点「结束向导」。即使勾选过文件，退出也不会删除。';
  if(/隐私|上传|权限|联网|安全|保护|恢复|回收|废纸篓/.test(q))return '对话与扫描都在本机完成。保留源码、设置、备份、数据库和废纸篓。清理会永久删除，无法从废纸篓还原。不确定时请取消勾选整组。';
  if(/可用|空间|多少|最大|大头|为什么|没有|容量|磁盘/.test(q))return '启动盘可用 '+gb(disk.free)+' GB。'+(largest?'本次清单占用 '+size(bytes)+'，最大一组为'+largest.name+'（'+size(largest.size)+'）。共享磁盘块和其他写入会影响实测净变化。':'没有匹配的闲置文件。可在「项目占用」查看大目录，或检查读取权限。');
@@ -89,7 +89,7 @@ function answer(question,groups,disk){
  return '我能根据这次扫描解释占用、缓存、保护范围、Git 和虚拟机维护。试试问「哪一组最大」或「哪些文件能删」。';
 }
 function fileRows(g){
- return '<details><summary>'+esc(g.name)+' · '+g.count+' 个 · '+size(g.size)+'</summary><p class="path">'+short(g.root)+'</p><p>'+esc(g.desc)+(g.file?'':' · 闲置超过 '+g.days+' 天')+'</p>'+
+ return '<details><summary>'+esc(g.name)+' · '+g.count+' 个 · '+size(g.size)+'</summary><p class="path">'+short(g.root)+'</p><p>'+esc(g.desc)+(g.file?'':g.days===0?' · 次日到期':' · 闲置超过 '+g.days+' 天')+'</p>'+
  g.files.map(([name,n])=>'<p class="path">'+esc(name)+' · '+size(n)+'</p>').join('')+'</details>';
 }
 async function openCoach(){
@@ -220,7 +220,7 @@ async function openCoach(){
    const first=groups.find(g=>g.file.type==='图片'&&!g.file.offline);
    if(first){
     const toggle=next(showThumbs?'隐藏缩略图':'显示缩略图',()=>{showThumbs=!showThumbs;choose()},'thumbToggle',items);
-    toggle.insertAdjacentHTML('afterend','<span class="accessNote">看图可能重置闲置时间</span>');
+    toggle.insertAdjacentHTML('afterend','<span class="accessNote">输出图片按次日到期，其他图片查看后可能延期</span>');
     if(showThumbs)observer=new IntersectionObserver(entries=>{
      for(const entry of entries)if(entry.isIntersecting&&entry.target.isConnected){
       observer.unobserve(entry.target);loadThumb(entry.target)
@@ -251,7 +251,7 @@ async function openCoach(){
    const g=groups[+btn.dataset.preview];
    try{await call('outputPreview',g.id)}
    catch(error){if(live())say(error.message)}
-   finally{if(btn.isConnected&&g.allowed){invalidate(g);say('查看可能改变闲置时间，请重新扫描后再选择这项。')}}
+   finally{if(btn.isConnected&&g.allowed){invalidate(g);say('请重新扫描后再选择这项。查看输出图片不会延长保留期。')}}
   };
   if(groups.some(g=>g.allowed))syncSelection()
  }

@@ -89,7 +89,8 @@ function controls(){
  $('#refresh').disabled=!!(data.scanning||data.working||data.tab===1&&data.loading||data.tab===4&&data.fetchingProjects||data.tab===5&&data.fetchingOutputs);
  $('#refresh').innerHTML=svg('scan',16,$('#refresh').disabled?'spin':'')+(['重新扫描','刷新排行','刷新状态','刷新记录','刷新项目','刷新文件'][data.tab]);
 }
-function ruleIcon(k){return k==='web'?icon('disk','purple'):k==='log'?icon('log','gold'):k==='temp'?icon('folder','blue'):icon('code',k==='swift'?'purple':'blue')}
+function retention(days){return days===0?'次日到期':'闲置超过 '+days+' 天'}
+function ruleIcon(k){return k==='web'?icon('disk','purple'):k==='output_image'?icon('photo','blue'):k.endsWith('log')?icon('log','gold'):k==='temp'?icon('folder','blue'):icon('code',k==='swift'?'purple':'blue')}
 function list(){
  let a=data.groups;
  $('#scaninfo').textContent=data.scanning?'正在核对文件和进程…':data.scanAt?'扫描于 '+data.scanAt.slice(11):'';
@@ -101,12 +102,12 @@ function list(){
  $('#notice').innerHTML=svg('shield',16)+'<div>只处理符合规则的缓存、日志和一次性文件，跳过源码、数据库、备份和废纸篓。'+(data.warnings.length?'<br>'+esc(data.warnings.join(' · ')):'')+'</div>';
  if(!data.scanning&&!data.scanError&&!body.includes('未完成')&&!a.length)$('#notice').innerHTML+='<button class="text" style="flex-shrink:0" data-do="tab" data-i="1">查看项目占用 '+svg('right',15)+'</button>';
  const last=data.history[0];
- $('#last').innerHTML=data.scanning||a.length?'':'<div class="row panel">'+icon(last?'time':'clock','blue')+'<div class="info"><b>'+(last?'上次'+(last.auto?'自动':'手动')+'清理 · '+last.count+' 个文件':data.enabled?'已开启每日清理':'每日清理已关闭')+'</b><p>'+(last?esc(last.at)+' · 清理后可用 '+gb(last.after)+' GB':data.enabled?'每天 10:30 检查已开启的规则。':'可以在自动清理中设置每日任务。')+'</p></div><button class="text" data-do="tab" data-i="'+(last?3:2)+'">'+(last?'查看记录':'管理计划')+svg('right',15)+'</button></div>';
+ $('#last').innerHTML=data.scanning||a.length?'':'<div class="row panel">'+icon(last?'time':'clock','blue')+'<div class="info"><b>'+(last?'上次'+(last.auto?'自动':'手动')+'清理 · '+last.count+' 个文件':data.enabled?'已开启每日清理':'每日清理已关闭')+'</b><p>'+(last?esc(last.at)+' · 清理后可用 '+gb(last.after)+' GB':data.enabled?'每天 08:00 检查已开启的规则。':'可以在自动清理中设置每日任务。')+'</p></div><button class="text" data-do="tab" data-i="'+(last?3:2)+'">'+(last?'查看记录':'管理计划')+svg('right',15)+'</button></div>';
  controls()
 }
 function details(i){
  const g=data.groups[i];
- modal(esc(g.name)+' · '+size(g.size),'<p class="path">'+esc(g.root)+'</p><p>'+esc(g.desc)+'，闲置超过 '+g.days+' 天。共 '+g.count+' 个文件。</p><div class="filelist">'+g.files.map(([p,n])=>'<div><span>'+esc(p)+'</span><small>'+size(n)+'</small></div>').join('')+'</div>','<button class="btn" data-do="locate" data-i="'+i+'">在访达中查看</button><button class="primary" data-do="choose" data-i="'+i+'">'+(data.selected.has(g.id)?'移出选择':'加入选择')+'</button>')
+ modal(esc(g.name)+' · '+size(g.size),'<p class="path">'+esc(g.root)+'</p><p>'+esc(g.desc)+'，'+retention(g.days)+'。共 '+g.count+' 个文件。</p><div class="filelist">'+g.files.map(([p,n])=>'<div><span>'+esc(p)+'</span><small>'+size(n)+'</small></div>').join('')+'</div>','<button class="btn" data-do="locate" data-i="'+i+'">在访达中查看</button><button class="primary" data-do="choose" data-i="'+i+'">'+(data.selected.has(g.id)?'移出选择':'加入选择')+'</button>')
 }
 function delta(row){return row.delta==null?'未删除或无法比较':(row.delta>=0?'净增 ':'净减 ')+size(Math.abs(row.delta))}
 function renderUsage(query=''){
@@ -134,7 +135,7 @@ function projectPage(){
  const sec=$('#secondary');
  if(!data.projects){sec.innerHTML='<div class="panel busy">'+svg('scan',24,'spin')+'<p>正在核实 Git 忽略规则和本机挂载…</p></div>';return}
  const rows=data.projects;
- sec.innerHTML='<div class="policy-banner"><div><h2>'+rows.length+' 个项目 · '+rows.reduce((n,r)=>n+r.members.length,0)+' 个目录</h2><p>每日任务'+(data.enabled?'已开启 · 10:30':'已关闭')+'　新仓库自动发现，同一项目共用规则。</p></div><button class="btn" data-do="plan">'+svg('clock',17)+'预览下次清理</button></div>'+
+ sec.innerHTML='<div class="policy-banner"><div><h2>'+rows.length+' 个项目 · '+rows.reduce((n,r)=>n+r.members.length,0)+' 个目录</h2><p>每日任务'+(data.enabled?'已开启 · 08:00':'已关闭')+'　新仓库自动发现，同一项目共用规则。</p></div><button class="btn" data-do="plan">'+svg('clock',17)+'预览下次清理</button></div>'+
  '<div class="toolbar"><input id="projectQuery" class="filter" placeholder="按项目名称或路径搜索" aria-label="搜索项目"><select id="projectFilter" aria-label="筛选项目"><option value="">全部项目</option>'+Object.entries(modes).map(([k,v])=>'<option value="'+k+'">'+v+' · '+rows.filter(r=>r.mode===k).length+'</option>').join('')+'<option value="review">有只读提醒</option></select><button class="text" data-do="roots">扫描目录</button><button class="text" data-do="guide">'+svg('shield',16)+'规则说明</button></div>'+
  (data.projectWarnings.length?'<p class="warn">'+esc(data.projectWarnings.join(' · '))+'</p>':'')+
  '<div class="panel" id="projects"></div>';
@@ -157,7 +158,7 @@ function projectDetail(i){
  const r=data.projects[i];data.currentProject=r;
  const members=r.members.map((m,j)=>{
   const items=m.found.map(f=>{
-   const state=r.mode==='protect'?'已保护':f.reason||(r.mode==='auto'&&f.days?'自动 '+f.days+' 天 · ':'')+'手动 '+f.manual+' 天';
+   const state=r.mode==='protect'?'已保护':f.reason||(r.mode==='auto'&&f.days!==null?'自动 '+retention(f.days)+' · ':'')+'手动 '+retention(f.manual);
    return '<div class="rule"><div><b>'+esc(f.path)+'</b><p>'+esc(f.desc)+'</p></div><span class="tag '+(f.reason||r.mode!=='auto'?'grey':'')+'">'+esc(state)+'</span></div>'
   }).join('')||'<p>没有匹配的缓存目录</p>';
   const review=m.review.map(([name,reason])=>'<div class="rule"><b>'+esc(name)+'</b><p>'+esc(reason)+'</p></div>').join('');
@@ -190,7 +191,7 @@ async function rootAction(op,i){
  finally{data.working=false;controls();scan()}
 }
 function guide(){
- modal('开发与清理规则','<div class="policies"><h3>每天检查 · 闲置超过 10 天</h3><p>仅在 Git 忽略、没有跟踪文件且项目空闲时，清理 .tmp 根目录内指定的调试日志和编译缓存、.build/swiftcache 模块、pytest 的 nodeids 和 stepwise。系统级 Go 和 Python 缓存独立管理。</p><h3>一次性文件</h3><p>日报图片闲置超过 3 天，其他一次性文件超过 7 天才到期。查看「一次性文件」可核对判断理由或设置保留。</p><h3>开发结束立即收尾</h3><p>临时内容写进 .tmp/，子任务与发布结束时核实并清除本次产物。复用依赖，单文件超过 100 MB 先确认。Git 管理版本，不复制生产包。</p><h3>仅提示，不会代替你删除</h3><p>发布前合并至 GitHub 主线。上线、推送与工作区状态未核实前保留工作树。依赖、构建目录、发布包和备份需人工核对。数据库、锁文件、配置、源码、上传资料、Colima 和废纸篓受保护。</p><button class="text" data-do="readme">在访达中显示 README.md →</button></div>')
+ modal('开发与清理规则','<div class="policies"><h3>每天 08:00 · 检查昨天及更早的文件</h3><p>仅在 Git 忽略、没有跟踪文件且项目空闲时，清理 .tmp 根目录内指定的调试日志和编译缓存、.build/swiftcache 模块、pytest 的 nodeids 和 stepwise。系统级 Go 和 Python 缓存独立管理。</p><h3>一次性文件</h3><p>output 和 outputs 下的图片次日到期，.tmp 下的日报图保留 3 天，其他一次性文件保留 7 天。查看「一次性文件」可核对判断理由或设置保留。</p><h3>开发结束立即收尾</h3><p>临时内容写进 .tmp/，子任务与发布结束时核实并清除本次产物。复用依赖，单文件超过 100 MB 先确认。Git 管理版本，不复制生产包。</p><h3>仅提示，不会代替你删除</h3><p>发布前合并至 GitHub 主线。上线、推送与工作区状态未核实前保留工作树。依赖、构建目录、发布包和备份需人工核对。数据库、锁文件、配置、源码、上传资料、Colima 和废纸篓受保护。</p><button class="text" data-do="readme">在访达中显示 README.md →</button></div>')
 }
 async function policyAction(op,i){
  if(op==='guide')guide();
@@ -218,9 +219,9 @@ async function policyAction(op,i){
    const r=await call('plan');
    if(!$('dialog').open||target!==$('#dialogbody h2'))return;
    modal('自动清理预览 · '+size(r.groups.reduce((v,g)=>v+g.size,0)),
-    '<p>'+(data.enabled?'每天 10:30 执行。':'每日任务当前关闭。')+'按此刻条件计算，实际执行时会重新核验。本次预览不删除文件。</p>'+
+    '<p>'+(data.enabled?'每天 08:00 执行。':'每日任务当前关闭。')+'按此刻条件计算，实际执行时会重新核验。本次预览不删除文件。</p>'+
     (r.groups.length?'<div class="filelist">'+r.groups.map(g=>'<details><summary>'+esc(g.name)+' · '+g.count+' 个 · '+size(g.size)+'</summary><p class="path">'+short(g.root)+'</p>'+g.files.map(([p,n])=>'<div><span>'+esc(p)+'</span><small>'+size(n)+'</small></div>').join('')+'</details>').join('')+'</div>':'<div class="note">目前没有满足自动清理条件的文件。</div>')+
-    '<p>'+esc(r.warnings.join(' · '))+'</p>')
+    '<p>'+esc(r.warnings.join(' · '))+'</p>'+(r.notes||[]).map(n=>'<p class="path">'+esc(n)+'</p>').join(''))
   }catch(e){if(target===$('#dialogbody h2'))modal('无法预览','<p>'+esc(e.message)+'</p>')}
   finally{data.planning=false}
  }
@@ -337,7 +338,7 @@ function outputList(){
   if(filter&&!(filter==='ready'?x.ready:x.kind===filter))continue;
   count++;bytes+=x.size;
   if(!groups.has(x.projectID))groups.set(x.projectID,[]);
-  const age=x.age?'闲置 '+x.age+' 天':'最近 24 小时';
+  const age=x.days===0?(x.old?'昨天及以前':'今天'):x.age?'闲置 '+x.age+' 天':'最近 24 小时';
   const type=x.type==='图片'?'photo':x.type==='表格'?'table':'log';
   const parent=x.path.slice(0,-x.name.length-1);
   const folder=parent.slice(x.root.lastIndexOf('/')+1);
@@ -357,10 +358,10 @@ function outputPage(){
  renderTree();
  const scope=browserState.lookup.get(browserState.selected);
  const list=scope.ids.map(i=>r.items[i]),ready=list.filter(x=>x.ready);
- el.innerHTML='<div class="policy-banner"><div><h2>日报图 3 天 · 其他一次性文件 7 天</h2><p>一次性文件规则'+(r.enabled?'已开启':'已关闭')+' · 每日任务'+(data.enabled?'已开启':'已关闭')+' · 全部项目到期 '+r.items.filter(x=>x.ready).length+' 个</p></div><button class="btn" data-do="outSwitch">'+(r.enabled?'关闭此规则':'开启此规则')+'</button></div>'+
+ el.innerHTML='<div class="policy-banner"><div><h2>输出图片次日清理 · 临时日报图 3 天 · 其他 7 天</h2><p>一次性文件规则'+(r.enabled?'已开启':'已关闭')+' · 每日任务'+(data.enabled?'已开启':'已关闭')+' · 全部项目到期 '+r.items.filter(x=>x.ready).length+' 个</p></div><button class="btn" data-do="outSwitch">'+(r.enabled?'关闭此规则':'开启此规则')+'</button></div>'+
  breadcrumbs(scope)+'<div class="toolbar"><input class="filter" id="outputSearch" aria-label="搜索文件" placeholder="在当前范围搜索文件、路径或类型"><select id="outputFilter" aria-label="文件状态"><option value="">全部 '+list.length+' 个</option>'+Object.entries(outputKinds).map(([k,t])=>'<option value="'+k+'">'+t+' · '+list.filter(x=>x.kind===k).length+'</option>').join('')+'<option value="ready">已到期 · '+ready.length+'</option></select><button class="text" data-do="plan">预览下次清理</button></div>'+
  '<p class="outputHint">眼睛图标可预览，向下箭头可下载。待确认和受保护的文件不会清理。</p>'+
- (r.warnings.length?'<p class="warn">'+esc(r.warnings.join(' · '))+'</p>':'')+'<div class="panel" id="outputRows"></div>';
+ (r.warnings.length?'<p class="warn">'+esc(r.warnings.join(' · '))+'</p>'+(r.notes||[]).map(n=>'<p class="path">'+esc(n)+'</p>').join(''):'')+'<div class="panel" id="outputRows"></div>';
  $('#outputSearch').value=data.outputSearch||'';$('#outputFilter').value=data.outputFilter||'';
  $('#outputSearch').oninput=e=>{data.outputSearch=e.target.value;outputList()};
  $('#outputFilter').onchange=e=>{data.outputFilter=e.target.value;outputList()};
@@ -376,8 +377,8 @@ async function loadOutputs(quiet=false){
 function outputDetail(x,i){
  data.currentOutput=x;
  const keep=x.kind!=='protected'&&x.kind!=='keep',once=x.kind==='review';
- modal(esc(x.name),'<p class="path">'+short(x.path)+'</p><div class="note"><b>'+outputLabel(x)+' · '+esc(x.project)+' · '+size(x.size)+'</b><br>'+esc(x.why)+'<br>项目规则 · '+modes[x.mode]+'　闲置 '+x.age+' 天'+(x.busy?'<br>'+esc(x.busy):'')+'</div>'+
- '<div class="fileOptions">'+fileButtons(x,i,true)+'</div><p>最后访问、修改或属性变化都会重新计时。'+(keep?'一次性文件闲置超过 '+x.days+' 天且符合项目设置时可被永久清理。':'当前文件不会清理。')+'</p>',
+ modal(esc(x.name),'<p class="path">'+short(x.path)+'</p><div class="note"><b>'+outputLabel(x)+' · '+esc(x.project)+' · '+size(x.size)+'</b><br>'+esc(x.why)+'<br>项目规则 · '+modes[x.mode]+' · '+retention(x.days)+(x.busy?'<br>'+esc(x.busy):'')+'</div>'+
+ '<div class="fileOptions">'+fileButtons(x,i,true)+'</div><p>'+(x.days===0?'按本地日历计算，查看不延长保留期。':'访问、修改或属性变化都会重新计时。')+(keep?'符合项目设置且到期时可被永久清理。':'当前文件不会清理。')+'</p>',
  '<button data-do="outFind" class="btn">访达</button>'+(x.marked&&x.kind!=='protected'?'<button data-do="outReset" class="btn">恢复识别</button>':'')+(keep?'<button data-do="outKeep" class="btn">长期保留</button>':'')+(once?'<button data-do="outMark" class="primary">标为一次性</button>':''))
 }
 async function outputAction(op,i){
@@ -405,8 +406,8 @@ async function outputAction(op,i){
  }
  const x=data.currentOutput;
  if(op==='outFind')return window.webkit.messageHandlers.care.postMessage({op:'finder',arg:x.path,token:0});
- if(op==='outSwitch'&&!data.outputs.enabled)return modal('开启一次性文件规则？','<p>每日计划会永久删除闲置超过 3 天的日报图片和超过 7 天的其他一次性文件。此操作不会开启每日任务总开关。待确认与受保护文件会保留。</p>','<button data-do="outEnable" class="primary">开启此规则</button>');
- if(op==='outMark'||op==='outReset')return modal(op==='outMark'?'确认标为一次性？':'恢复按文件名识别？','<p class="path">'+short(x.path)+'</p><p>按文件已有的闲置时间计算。若已超过 '+x.days+' 天，符合规则时下次每日任务就可能永久删除。现在不会删除。</p>','<button data-do="'+(op==='outMark'?'outOnce':'outDefault')+'" class="primary">确认设置</button>');
+ if(op==='outSwitch'&&!data.outputs.enabled)return modal('开启一次性文件规则？','<p>每日计划会永久删除昨天及更早的 output 和 outputs 图片（含子目录，不检查是否已另存）、闲置超过 3 天的 .tmp 日报图片和超过 7 天的其他一次性文件。此操作不会开启每日任务总开关。待确认与受保护文件会保留。</p>','<button data-do="outEnable" class="primary">开启此规则</button>');
+ if(op==='outMark'||op==='outReset')return modal(op==='outMark'?'确认标为一次性？':'恢复按文件名识别？','<p class="path">'+short(x.path)+'</p><p>按现有文件时间计算，'+retention(x.days)+'。符合规则时下次每日任务就可能永久删除。现在不会删除。</p>','<button data-do="'+(op==='outMark'?'outOnce':'outDefault')+'" class="primary">确认设置</button>');
  const args={outSwitch:['schedule','off'],outEnable:['schedule','on'],outOnce:[x?.id,'once'],outDefault:[x?.id,'reset'],outKeep:[x?.id,'keep']}[op];
  if(!args)return;
  data.working=true;controls();
@@ -422,13 +423,13 @@ function render(){
  $('nav').innerHTML='<button data-do="coach" aria-haspopup="dialog">'+svg('compass',19)+'清理向导</button>'+
   tabs.map(([s,name],i)=>'<button data-do="tab" data-i="'+i+'" class="'+(i===t?'on':'')+'">'+svg(s,19)+name+'</button>').join('');
  document.body.classList.toggle('filesOpen',t===5);renderTree();
- $('#auto').innerHTML='<span class="dot '+(data.enabled?'live':'')+'"></span>'+(data.enabled?'自动清理 · 每天 10:30':'自动清理已关闭');
+ $('#auto').innerHTML='<span class="dot '+(data.enabled?'live':'')+'"></span>'+(data.enabled?'自动清理 · 每天 08:00':'自动清理已关闭');
  hero();list();
  if(t===1){
   sec.innerHTML=data.loading?'<div class="panel busy">'+svg('scan',25,'spin')+'<p>正在统计项目占用，请稍候…</p></div>':'<input class="filter" placeholder="搜索项目或目录" aria-label="搜索项目"><div class="panel" id="usage"></div><p style="margin-top:12px">比较上次查看时的占用。部分目录可能受访问权限限制。这里仅提供只读查看。</p>';
   if(!data.loading){renderUsage();$('.filter').oninput=e=>renderUsage(e.target.value)}
  }
- if(t===2)sec.innerHTML='<div class="panel row block">'+icon('clock')+'<div class="info"><b>每日自动清理</b><p>每天 10:30 · 系统缓存与已启用的项目规则 · 无需打开窗口</p></div><button class="switch '+(data.enabled?'enabled':'')+'" role="switch" aria-label="每日自动清理" aria-checked="'+!!data.enabled+'" data-do="toggle"><i></i></button></div><div class="line"><h2>清理范围</h2><button data-do="plan">预览下次清理</button><button data-do="tab" data-i="4">管理项目规则 →</button></div><div class="panel">'+data.rules.map(([k,n,desc,days,auto])=>'<div class="row">'+ruleIcon(k)+'<div class="info"><b>'+esc(n)+'</b><p>'+esc(desc)+'</p></div><span class="muted">'+(['temp','swift','testcache'].includes(k)?'手动 '+days+' 天 · 自动 10 天':'闲置 '+days+' 天')+'</span><span class="tag '+(auto?'':'grey')+'">'+(['daily_image','oneoff'].includes(k)?'一次性规则':['temp','swift','testcache'].includes(k)?'项目规则':auto?'可自动':'仅手动')+'</span></div>').join('')+'</div><div class="note"><b>安全边界</b><br>仅处理已过保留期的指定文件。最近访问、写入或元数据变化都会重新计时。不会清空废纸篓、移除依赖、停止服务或清理 Docker 数据。自动清理会永久删除符合条件的文件。日报图和其他一次性文件共用「一次性文件」开关。低于自定义预警值时仅提示，不扩大删除范围。</div>';
+ if(t===2)sec.innerHTML=(data.legacy&&!data.enabled?'<div class="note">旧版任务已暂停。请先预览新范围，确认后开启 08:00 计划。</div>':'')+'<div class="panel row block">'+icon('clock')+'<div class="info"><b>每日自动清理</b><p>每天 08:00 · 系统缓存与已启用的项目规则 · 无需打开窗口</p></div><button class="switch '+(data.enabled?'enabled':'')+'" role="switch" aria-label="每日自动清理" aria-checked="'+!!data.enabled+'" data-do="toggle"><i></i></button></div><div class="line"><h2>清理范围</h2><button data-do="plan">预览下次清理</button><button data-do="tab" data-i="4">管理项目规则 →</button></div><div class="panel">'+data.rules.map(([k,n,desc,days,auto])=>'<div class="row">'+ruleIcon(k)+'<div class="info"><b>'+esc(n)+'</b><p>'+esc(desc)+'</p></div><span class="muted">'+(['temp','swift','testcache'].includes(k)?'手动 '+days+' 天 · 自动次日':retention(days))+'</span><span class="tag '+(auto?'':'grey')+'">'+(['output_image','daily_image','oneoff'].includes(k)?'一次性规则':['temp','swift','testcache'].includes(k)?'项目规则':auto?'可自动':'仅手动')+'</span></div>').join('')+'</div><div class="note"><b>安全边界</b><br>仅处理已过保留期的指定文件。次日按本地零点划分。查看输出图片不延长保留期，修改、新建或更改属性会重新计时。其他文件同时检查最近访问时间。不会清空废纸篓、移除依赖、停止服务或清理 Docker 数据。自动清理会永久删除符合条件的文件。输出图片、日报图和其他一次性文件共用「一次性文件」开关。低于自定义预警值时仅提示，不扩大删除范围。</div>';
  if(t===4)projectPage();
  if(t===5)outputPage();
  if(t===3)sec.innerHTML='<div class="panel">'+(data.history.map((row,i)=>'<div class="row">'+icon(row.auto?'auto':'time',row.auto?'':'blue')+'<div class="info"><b>'+(row.auto?'自动清理':'手动清理')+' · '+row.count+' 个文件</b><p>'+esc(row.at)+'</p></div><div class="size"><strong class="'+(row.delta>0?'good':'')+'">'+delta(row)+'</strong><p>可用 '+gb(row.after)+' GB</p></div><button data-do="record" data-i="'+i+'" class="plain">'+svg('right')+'</button></div>').join('')||'<div class="busy">'+icon('time','blue')+'<p>尚无清理记录。首次执行后会显示实际空间变化。</p></div>')+'</div><div class="note">净变化取自清理前后的磁盘读数。共享文件块和其他程序的并发写入都可能影响结果。</div>';
@@ -473,12 +474,12 @@ async function action(op,i){
  if(op==='locate')window.webkit.messageHandlers.care.postMessage({op:'finder',arg:data.tab===1?data.rows[i].path:data.groups[i].root,token:0});
  if(op==='choose'){let id=data.groups[i].id;data.selected.has(id)?data.selected.delete(id):data.selected.add(id);$('dialog').close();list()}
  if(op==='toggle'&&!data.working&&!data.enabled){
-  modal('允许每天自动清理？','<p>每天 10:30，在你登录期间永久删除闲置超过 10 天的指定 Go、Python 缓存，以及允许自动清理的项目缓存和调试日志。若已开启一次性文件规则，也会清理闲置超过 3 天的日报图片和超过 7 天的其他一次性文件。以后执行时不会逐次询问。可随时关闭。</p><p>建议先预览下次清理，核对项目规则。首次手动清理不会开启此计划。</p>','<button class="primary" data-do="allowSchedule">允许每天自动清理</button>');return
+  modal('允许每天自动清理？','<p>每天 08:00，在你登录期间永久删除昨天及更早的指定 Go、Python、pnpm 和已退出应用的页面缓存、已安装的更新下载包、已关闭的指定日志和允许自动清理的项目缓存。若已开启一次性文件规则，也会清理昨天及更早的 output 和 outputs 图片（含子目录，不检查是否已另存）、闲置超过 3 天的 .tmp 日报图片和超过 7 天的其他一次性文件。以后执行时不会逐次询问。可随时关闭。</p><p>建议先预览下次清理，核对项目规则。首次手动清理不会开启此计划。</p>','<button class="primary" data-do="allowSchedule">允许每天自动清理</button>');return
  }
  if((op==='toggle'&&data.enabled||op==='allowSchedule'&&!data.enabled)&&!data.working){
   if(op==='allowSchedule')$('dialog').close();
 data.working=true;try{data.enabled=(await call(data.enabled?'disable':'enable')).enabled;info(data.enabled?'已开启每日清理':'已关闭每日清理')}finally{data.working=false;render()}}
- if(op==='record'){let r=data.history[i];modal(delta(r),'<p>'+esc(r.at)+' · 已删除 '+r.count+' 个文件，跳过 '+r.skipped+' 个</p><p>可用空间 '+gb(r.before)+' GB → '+gb(r.after)+' GB</p><div class="filelist">'+r.details.map(([n,p,c])=>'<div><span>'+esc(n)+' · '+short(p)+'</span><small>'+c+' 个</small></div>').join('')+'</div><p>'+esc(r.warnings.join(' · '))+'</p>')}
+ if(op==='record'){let r=data.history[i];modal(delta(r),'<p>'+esc(r.at)+' · 已删除 '+r.count+' 个文件，跳过 '+r.skipped+' 个</p><p>可用空间 '+gb(r.before)+' GB → '+gb(r.after)+' GB</p><div class="filelist">'+r.details.map(([n,p,c])=>'<div><span>'+esc(n)+' · '+short(p)+'</span><small>'+c+' 个</small></div>').join('')+'</div><p>'+esc(r.warnings.join(' · '))+'</p>'+(r.notes||[]).map(n=>'<p class="path">'+esc(n)+'</p>').join(''))}
  if(op==='execute'&&!data.working){
   $('dialog').close();data.working=true;controls();$('#clear').textContent='正在核验…';
   try{let row=await call('clean',[...data.selected]);await status();modal('清理完成 · '+delta(row),'<p>已删除 '+row.count+' 个文件，跳过 '+row.skipped+' 个。<br>可用空间 '+gb(row.before)+' GB → '+gb(row.after)+' GB。</p>')}
