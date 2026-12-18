@@ -29,4 +29,7 @@ assert.equal(ctx.coachQuery('查缓存').keys.includes('log'),false);
 assert(ctx.coachQuery('查日志').keys.includes('devlog'));
 assert(ctx.coachQuery('查缓存').keys.includes('chrome_download'));
 assert(ctx.coachQuery('查pnpm缓存').keys.includes('pnpm'));
+const dated=ctx.coachFiles({items:[{...image,rule:'output_image',days:2,ready:false,old:false,expires:'2026-12-20'}]},ctx.coachQuery('查图片')).rows[0];
+assert.match(dated.reason,/2026-12-20 到期/);
+assert.equal(dated.allowed,false);
 console.log('Coach commands, query scope and eligibility passed');

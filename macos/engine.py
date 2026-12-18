@@ -25,7 +25,7 @@ EXTRA_ROOTS = [HOME/'Developer', HOME/'Projects', HOME/'Code', HOME/'Documents/P
 ROOTS += EXTRA_ROOTS
 # Global cache rules are separate from project rules.
 RULES = {
- 'output_image':('输出图片','项目 output / outputs 下的图片，跳过长期保留、原件和交付资料',0,False),
+ 'output_image':('输出图片','项目 output / outputs 下的图片，跳过长期保留、原件和交付资料',2,False),
  'pnpm':('pnpm 元数据','仅 npm 公共源的包信息缓存，不动依赖与锁文件',0,True),
  'devlog':('开发工具旧日志','已关闭的 Codex 桌面日志和指定 Claude 日志',0,True),
  'updaterlog':('更新历史日志','仅 GoogleUpdater 已轮换的两种旧日志',0,True),
@@ -546,6 +546,9 @@ def once_settings():
     if (not isinstance(cfg,dict) or type(cfg.get('enabled',False)) is not bool
         or not all(isinstance(cfg.get(k,{}),dict) for k in ('marks','links'))):
         raise ValueError('一次性文件设置异常，已暂停')
+    ui=cfg.get('uiProjects',[])
+    if not isinstance(ui,list) or not all(isinstance(v,str) and re.fullmatch('[0-9a-f]{64}',v) for v in ui):
+        raise ValueError('无法核实界面预览图设置')
     for k in ('marks','links'):
         for key,v in cfg.get(k,{}).items():
             if not (re.fullmatch('[0-9a-f]{64}',key) and isinstance(v,str)
@@ -581,8 +584,18 @@ def output_roots(owners,cfg,warnings):
             repo=next((p for p,g in candidates.items() if g['id']==allowed and p not in g['invalid']),None)
             yield root,repo,owners.get(repo),'' if repo else '未核实所属项目，仅展示'
 
-def oneoff_class(rel,tag,version,rule):
-    if KEEP_WORDS.search(str(rel)):return 'protected','验收、交付或受保护资料'
+def ui_preview(rel):
+    # Only a generated variant in a task-ID folder can opt out of a name-only hold.
+    if len(rel.parts)!=2 or rel.suffix.lower()!='.png':return False
+    if not re.fullmatch(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}',rel.parts[0],re.I):return False
+    m=re.fullmatch(r'(.+?)_(图表验收_(?:20\d{2})?\d{4}|验收(?:全表)?|原图微调版)',rel.stem)
+    if not m or re.search(r'正式|生产|上线|提交|报告|签批|留档|证明|凭据|original|logo|favicon|appicon|水印|图标|商标|标识',rel.stem,re.I):return False
+    if m[2].startswith('验收') and not re.search('部门|统计|映射|归属|界面|图表',m[1]):return False
+    return not KEEP_WORDS.search(m[1])
+
+def oneoff_class(rel,tag,version,rule,ui_enabled=False):
+    variant=rule=='output_image' and ui_preview(rel)
+    if KEEP_WORDS.search(str(rel)) and not (variant and ui_enabled):return 'protected','验收、交付或受保护资料'
     if rule=='output_image':
         if re.search(r'logo|favicon|appicon|水印|图标|商标|标识',rel.stem,re.I) or any(part.lower() in ('assets','static','logo','logos','icon','icons','deployment','deploy','release','releases','dist','图标','标识','发布','生产','原图','产品图','attachments','source-images','resources','public','src','source','raw','originals','photos','images-source','inputs','attachments','deliverables','evidence','原始数据','资源','交付物') for part in rel.parts[:-1]):
             return 'protected','素材或源文件目录'
@@ -591,7 +604,7 @@ def oneoff_class(rel,tag,version,rule):
         if tag==version:return 'once','已手动标记为一次性'
         return 'review','标记后文件已变化，需重新核对'
     if rule=='output_image':
-        return 'once','项目输出图片，次日到期，查看不延长保留期'
+        return 'once',('已授权的界面预览图' if variant else '项目输出图片')+'，保留两个自然日，查看不延期'
     if BUSINESS.search(str(rel)):return 'review','可能是业务资料，需确认用途'
     if rule=='daily_image':return 'once','文件名匹配日报图片或日报预览图'
     if rel.parts[0] in ('one-off','一次性') or ONCE_NAME.search(rel.stem):
@@ -633,7 +646,8 @@ def output_files(owners,active,mounts,warnings,cfg,browse=False):
                 tag=cfg.get('marks',{}).get(pathkey)
                 rule=output_rule(rel,root)
                 days=RULES[rule][2]
-                kind,why=('protected','仅供浏览，不参与清理') if view_only else oneoff_class(rel,tag,version,rule)
+                ui_enabled=bool(g and g['id'] in cfg.get('uiProjects',[]))
+                kind,why=('protected','仅供浏览，不参与清理') if view_only else oneoff_class(rel,tag,version,rule,ui_enabled)
                 if problem:kind,why='protected',problem
                 offline=bool(getattr(st,'st_flags',0)&0x40000000)
                 if offline:kind,why='protected','未下载的云端文件'
@@ -646,6 +660,9 @@ def output_files(owners,active,mounts,warnings,cfg,browse=False):
                          rule=rule,days=days,old=old,age=max(0,int((now-last)//DAY)),size=st.st_blocks*512,
                          automatic=ready and mode=='auto' and cfg.get('enabled',False))
                 if browse:
+                    if rule=='output_image':
+                        row.update(uiOption=not problem and not offline and ui_preview(rel),
+                                   expires=image_due(st).isoformat() if kind=='once' else '')
                     row.update(projectID=g['id'] if g else key_for('workspace:'+str(root.parent)),
                                root=str(root),offline=offline,bytes=st.st_size,
                                fingerprint=':'.join(map(str,ident(st)[:-1])))
@@ -657,7 +674,11 @@ def output_report():
     owners=catalog(warnings,modes())[1]
     rows=[a[0] for a in output_files(owners,opened(),bind_paths(),warnings,cfg,browse=True)]
     rows.sort(key=lambda r:(not r['ready'],r['kind']!='once',r['kind']!='review',-r['age'],r['path']))
-    return dict(items=rows,enabled=cfg.get('enabled',False),warnings=sorted(warnings),at=stamp())
+    enabled=set(cfg.get('uiProjects',[]))
+    options={g['id']:g['name'] for g in owners.values() if g['id'] in enabled}
+    options.update({r['projectID']:r['project'] for r in rows if r.get('uiOption')})
+    return dict(items=rows,enabled=cfg.get('enabled',False),warnings=sorted(warnings),at=stamp(),
+                uiProjects=[dict(id=k,name=v,enabled=k in enabled) for k,v in options.items()])
 
 def output_preference(uid,choice):
     fd=locked()
@@ -665,6 +686,14 @@ def output_preference(uid,choice):
         cfg=once_settings()
         if uid=='schedule' and choice in ('on','off'):
             cfg['enabled']=choice=='on'
+        elif choice in ('ui-on','ui-off'):
+            enabled=set(cfg.get('uiProjects',[]))
+            if choice=='ui-on':
+                if not any(p['id']==uid for p in output_report()['uiProjects']):
+                    raise ValueError('未识别到本项目的临时界面图')
+                enabled.add(uid)
+            else:enabled.discard(uid)
+            cfg['uiProjects']=sorted(enabled)
         elif choice in ('keep','once','reset'):
             warnings=set()
             owners=catalog(warnings,modes())[1]
@@ -739,7 +768,10 @@ def ident(st):
 def last_change(st,k):
     if k=='output_image':return max(st.st_mtime,st.st_ctime,getattr(st,'st_birthtime',0))
     return max(st.st_mtime,st.st_atime,st.st_ctime)
+def image_due(st):
+    return dt.datetime.fromtimestamp(last_change(st,'output_image')).date()+dt.timedelta(days=RULES['output_image'][2])
 def old_enough(st,now,days,k=None):
+    if k=='output_image':return dt.datetime.fromtimestamp(now).date()>=image_due(st)
     # Zero denotes the preceding local calendar day, including across DST changes.
     cutoff=now-days*DAY if days else dt.datetime.fromtimestamp(now).replace(hour=0,minute=0,second=0,microsecond=0).timestamp()
     return last_change(st,k)<cutoff

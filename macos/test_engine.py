@@ -468,8 +468,11 @@ class Cleanup(unittest.TestCase):
         self.now=now
         self.assertFalse(self.candidates())
         midnight=(e.dt.datetime.fromtimestamp(now)+e.dt.timedelta(days=1)).replace(hour=0,minute=0,second=0,microsecond=0).timestamp()
-        self.now=midnight
-        os.utime(p,(midnight+123,now))
+        self.now=midnight+8*3600
+        self.assertFalse(self.candidates())
+        self.assertFalse(self.candidates(False))
+        self.now=(e.dt.datetime.fromtimestamp(midnight)+e.dt.timedelta(days=1)).timestamp()
+        os.utime(p,(self.now+123,now))
         self.assertEqual(self.candidates(),imgs)
         self.active.add(str(p))
         self.assertFalse(self.candidates())
@@ -482,6 +485,29 @@ class Cleanup(unittest.TestCase):
         e.cleanup(auto=True)
         self.assertTrue(all((repo/f).exists() for f in protected|{'outputs/keep.gif'}))
         self.assertTrue(p.exists())
+    def test_project_preview_opt_in(self):
+        repo=self.repo()
+        (repo/'.gitignore').write_text('outputs/\n')
+        task='outputs/00000000-1234-1234-1234-000000000000/'
+        targets={'部门管理_验收.png','统计_图表验收_1218.png','归还_原图微调版.png','部门映射_验收全表.png'}
+        keep={'上线部门_验收.png','报告_图表验收_1218.png','部门审批_验收.png','照片原图.png','部门_验收.csv','图标_图表验收_1218.png'}
+        self.put(repo,*(task+f for f in targets|keep),'outputs/部门管理_验收.png')
+        e.output_preference('schedule','on')
+        self.assertFalse(self.candidates(False))
+        project=e.output_report()['uiProjects'][0]['id']
+        self.assertRaises(ValueError,e.output_preference,'0'*64,'ui-on')
+        e.output_preference(project,'ui-on')
+        self.assertEqual(self.candidates(),{task+f for f in targets})
+        row=next(x for x in e.output_report()['items'] if x['automatic'])
+        self.assertTrue(row['expires'])
+        e.output_preference(row['id'],'keep')
+        e.output_preference(project,'ui-off')
+        self.assertFalse(self.candidates())
+        e.output_preference(project,'ui-on')
+        e.cleanup(auto=True)
+        self.assertTrue(Path(row['path']).exists())
+        self.assertTrue(all((repo/task/f).exists() for f in keep))
+        self.assertEqual(sum((repo/task/f).exists() for f in targets),1)
     def test_installer_archive_validation(self):
         chrome=self.base/'Chrome.app'
         jarvis=self.base/'Jarvis.app'
