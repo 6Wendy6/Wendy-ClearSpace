@@ -78,7 +78,7 @@ function answer(question,groups,disk){
  const largest=groups.reduce((best,g)=>!best||g.size>best.size?g:best,null);
  if(/虚拟机|docker|colima|数据库|数据卷|容器/.test(q))return '我会保留虚拟机、数据库和所有卷。未挂载的卷也可能有数据。先查项目来源、停用时间与恢复测试，再逐卷决定。开发手册里有维护流程。';
  if(/新项目|添加项目|扫描目录|发现项目|增加项目|合并项目|项目规则/.test(q))return '在「项目规则 → 扫描目录」添加常用的开发文件夹。打开工具、刷新项目或执行每日计划时，会自动查找四层内的 Git 项目。相同仓库的工作树共用一条规则。新增扫描目录默认仅手动。';
- if(/main|提交|推送|github|分支|发布|上线|worktree/.test(q))return '每次更新测试通过后推送代码，按仓库流程合并到 main，确认远端版本再上线。核实上线、工作区及运行进程后才移除专用工作树。向导不会替你更改 Git。';
+ if(/main|提交|推送|github|分支|发布|上线|worktree/.test(q))return '更新测试通过后先本地提交，按项目约定的时间统一推送，按仓库流程合并到 main，确认远端版本再上线。核实上线、工作区及运行进程后才移除专用工作树。向导不会替你更改 Git。';
  if(/预览|2天|两天|3天|三天|7天|七天/.test(q))return '在「一次性文件」查看识别结果。output 和 outputs 下的图片保留今天和昨天两天，.tmp 日报图闲置超过 3 天，其他一次性文件超过 7 天才到期。项目允许且两个开关都打开时才自动清理。普通表格需手动标记，正式验收与审批资料受保护，临时界面图可按项目单独开启。';
  if(/临时|中间|项目|\.tmp|依赖|node_modules/.test(q))return '调试日志、临时截图、测试报告和中间包统一放在已忽略的 .tmp/。任务结束只清本次产物。这里仅列出指定的旧缓存与日志，保留依赖、源码、回执和备份。';
  if(/自动|每天|定时/.test(q))return '本次操作不会开启定时任务。在「自动清理」中可以先预览，再单独授权每天 08:00 检查昨天及更早的指定缓存、日志，清理已启用的前天及更早的输出图片。';
@@ -96,7 +96,7 @@ async function openCoach(){
  const d=$('#coach');
  if(d.open||data.working){info('操作尚未结束，请稍候');return}
  const s={refs:new Map()};
- const ui={s,say,items:null,phase:v=>{phase=v},next,run:inspect,clear:clearPanel,live,ask};
+ const ui={s,say,feedback,items:null,phase:v=>{phase=v},next,run:inspect,clear:clearPanel,live,ask};
  const picked=new Set();
  let phase='scan',groups=[],approved=[],query={label:'全部候选'},report=null,scope='',warnings=[];
  let investigation=null;
@@ -104,7 +104,7 @@ async function openCoach(){
  const stale=new Set();
  d.innerHTML='<div class="coachTop"><div class="flex">'+icon('compass')+'<div><h2>清理向导</h2><p>本机查询 · 逐项核对 · 点击确认后清理</p></div></div><button class="btn" id="leave">结束向导</button></div>'+
  '<div class="split"><section id="talk"><div id="messages" role="log" aria-live="polite"></div><div id="confirmSlot" hidden></div><div id="fileRefs" hidden></div><div id="prompts"></div><form id="ask"><input id="question" maxlength="160" placeholder="问这周空间少在哪，或查可删图片" aria-label="输入问题" autocomplete="off"><button class="primary">发送</button></form></section>'+
- '<section id="check"><h3 id="step">正在检查</h3><div id="items"></div><div id="decision"></div></section></div>';
+ '<section id="check"><div id="outcome" role="status" hidden></div><h3 id="step">正在检查</h3><div id="items"></div><div id="decision"></div></section></div>';
  d.showModal();
  const feed=$('#messages'),items=$('#items'),buttons=$('#decision'),leave=$('#leave'),step=$('#step');
  Object.assign(ui,{items,step,buttons});
@@ -117,8 +117,17 @@ async function openCoach(){
   const p=document.createElement('p');p.textContent=text;p.className=user?'mine':'reply';
   feed.append(p);if(feed.children.length>40)feed.firstChild.remove();feed.scrollTop=feed.scrollHeight
  }
+ function feedback(message,state='ok'){
+  s.receipt=null;s.object=null;s.outcome=message;
+  const box=$('#outcome');
+  box.hidden=false;box.dataset.state=state;box.replaceChildren();
+  next('×',()=>{box.hidden=true},'hideResult',box).ariaLabel='收起操作结果';
+  const text=document.createElement('div');text.textContent=message;box.append(text);
+  say(message)
+ }
  function ask(text){
-  if(!text.trim()||phase==='busy'||phase==='closing')return;
+  if(!text.trim()||phase==='closing')return;
+  if(phase==='busy')return say('正在复核并处理，收到结果后会显示回执，请勿重复操作。');
   say(text,true);
   const cmd=coachCommand(text);
   if(phase==='trashConfirm'){
@@ -127,9 +136,16 @@ async function openCoach(){
    return
   }
   if(phase==='review'){
-   if(cmd?.op==='cancel'){picked.clear();choose();say('已取消，未删除任何文件。')}
+   if(cmd?.op==='cancel'){picked.clear();choose();feedback('已取消，未删除任何文件。','notice')}
    else say('正在核对清单。请点击「确认永久删除」或「返回调整」。文字不会执行删除。');
    return
+  }
+  if(/(清理|删除|删|清完|处理|移到废纸篓).*(了吗|了没|完成没|好没|成功没|结果|完没|完了没|好了没|是否完成|成功了|完成了|干净了)|完成了吗|有没.*(清完|清理完成|清理成功|删掉|删了)/.test(text)){
+   if(phase==='scan')return say('还在扫描，尚未执行清理。');
+   if(s.outcome)return say(s.outcome);
+   if(phase==='choose'||phase==='empty')return say('只完成了扫描，尚未删除文件。'+(groups.some(selectable)?'请先选择并核对清单，再点击最终确认。':'当前没有符合规则的可清理项。'));
+   if(phase==='error')return say('上次查询未完成，没有执行清理。');
+   return inspect({op:'agent',task:'receipt',text,label:'最近一次有记录的操作'})
   }
   if(cmd){
    if(phase!=='choose')return say('请先查询文件，等列表显示后按编号选择。');
@@ -268,12 +284,12 @@ async function openCoach(){
  }
  function review(){
   if(phase!=='choose'||!selected().length)return say('请先选择标为「可清理」的文件。');
-  phase='review';approved=selected();const [n,b]=totals(approved);
+  phase='review';$('#outcome').hidden=true;approved=selected();const [n,b]=totals(approved);
   clearPanel();step.textContent='最后核对 · '+n+' 个文件';
   const warning='将永久删除 '+n+' 个文件，占用 '+size(b)+'。无法从废纸篓恢复。';
   items.innerHTML='<p class="warn">'+warning+'</p>'+approved.map(fileRows).join('');
   items.querySelector('details').open=true;
-  next('返回调整',choose,'btn');
+  next('返回调整',()=>{choose();feedback('已返回调整，未执行清理。','notice')},'btn');
   say(warning+'\n请核对右侧文件名和路径，再点击下方按钮。');
   $('#prompts').hidden=true;$('#confirmSlot').hidden=false;
   next('确认永久删除',execute,'primary danger chatConfirm',$('#confirmSlot'));
@@ -285,17 +301,18 @@ async function openCoach(){
   $('#step').textContent='正在重新核对文件…';
   try{
    const r=await call('clean',approved.map(g=>g.id));s.receipt=null;
-   const text='已清理 '+r.count+' 个文件，跳过 '+r.skipped+' 个。可用空间 '+gb(r.before)+' GB → '+gb(r.after)+' GB。'+delta(r);
-   say(text);$('#step').textContent='清理结果';items.textContent=text;
+   feedback(receiptMessage(r),r.skipped||r.recordError?'notice':'ok');
+   step.textContent='处理明细';items.innerHTML=receiptDetails(r)
   }catch(e){
-   $('#step').textContent='清理未完成';items.textContent=e.message;say('请重新扫描核对状态，旧清单已失效。')
+   step.textContent='请重新扫描核对状态';items.textContent=e.message;
+   feedback('清理未确认完成。'+e.message+' 请重新扫描，旧清单已失效。','error')
   }finally{
-   data.working=false;approved=[];picked.clear();groups=[];
+   data.working=false;approved=[];picked.clear();groups=[];phase='result';leave.disabled=false;
+   buttons.replaceChildren();next('重新扫描',()=>inspect(query),'btn');next('完成',done);
    try{
     await status();await scan();
     if(data.tab===5)await loadOutputs(true)
-   }catch(e){say(e.message)}
-   phase='result';leave.disabled=false;buttons.replaceChildren();next('重新扫描',()=>inspect(query),'btn');next('完成',done)
+   }catch(e){if(live())say('回执已显示，刷新失败。'+e.message)}
   }
  }
  function evidence(r){
@@ -336,6 +353,7 @@ async function openCoach(){
    }else if(['investigate','when','evidence'].includes(request.op)){
     await investigateRequest(request)
    }else{
+   s.outcome=null;$('#outcome').hidden=true;
    if(request.op==='plan'){
     const result=await makePlan(request,ui);
     if(!live()||!result){if(pendingQuery&&live()){const queued=pendingQuery;pendingQuery=null;return inspect(queued)}return}
@@ -363,7 +381,7 @@ async function openCoach(){
     report=result;warnings=result.warnings;
     const found=coachFiles(report,request);groups=found.rows;scope=found.scope;
     showThumbs=request.text.includes('缩略图');
-    say(report.at+' · '+scope+'\n'+coachSummary(groups)+(warnings.length?'\n部分目录已跳过，详见右侧。':''))
+    say('扫描完成，尚未删除文件。\n'+report.at+' · '+scope+'\n'+coachSummary(groups)+(warnings.length?'\n部分目录已跳过，详见右侧。':''))
    }else{
     investigation=null;
     await scan();

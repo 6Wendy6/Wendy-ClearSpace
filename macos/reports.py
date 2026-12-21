@@ -149,8 +149,9 @@ def day_report(day,points,history,created,seen_at):
     clean=sorted((r for r in history if r['at'][:10]==daystr),key=lambda r:r['at'])
     # Don't splice old history readings (unknown disk method) into live samples.
     graph=[dict(at=p['at'],free=p['free']) for p in samples if comparable(samples[0],p)]
-    legacy=len(graph)<2 and len(clean)>=2
-    if legacy:graph=[dict(at=r['at'],free=r['after']) for r in clean]
+    readings=[r for r in clean if r.get('after') is not None]
+    legacy=len(graph)<2 and len(readings)>=2
+    if legacy:graph=[dict(at=r['at'],free=r['after']) for r in readings]
     full=bool(len(graph)>1 and not legacy and graph[0]['at'].startswith(daystr+' 00:00:') and graph[-1]['at'].startswith(tomorrow+' 00:00:'))
     change=graph[-1]['free']-graph[0]['free'] if len(graph)>1 else None
     scans=[p for p in samples if 'sizes' in p and comparable(samples[0],p)]
@@ -172,7 +173,7 @@ def day_report(day,points,history,created,seen_at):
         kinds={}
         for title,path,n in r.get('details',[]):
             if n:kinds[title]=kinds.get(title,0)+n
-        events.append(dict(at=r['at'],count=r['count'],auto=r['auto'],delta=r.get('delta'),kinds=kinds))
+        events.append(dict(at=r['at'],count=r['count'],auto=r['auto'],delta=r.get('delta'),kinds=kinds,trash=r.get('action')=='trash'))
     return dict(day=daystr,generated=seen_at,full=full,legacy=legacy,graph=graph,change=change,
                 exclusive=True,total=samples[0]["total"] if samples else None,
                 method='历史记录' if legacy else samples[0]['method'] if samples else '',

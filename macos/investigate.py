@@ -128,7 +128,7 @@ def details(path,day,points,history):
         if sizes:hits.append([p['at'],sum(sizes)])
     events=[]
     for h in history:
-        if not start<=h['at']<stop:continue
+        if h.get('action')=='trash' or not start<=h['at']<stop:continue
         for name,base,n in h.get('details',[]):
             if not n:continue
             if base==path or base.startswith(path+'/'):

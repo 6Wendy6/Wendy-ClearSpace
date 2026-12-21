@@ -24,6 +24,7 @@ static NSDictionary *RunEngine(NSArray *args) {
 @property(nonatomic,strong) DesktopCard *card;
 @property(nonatomic,strong) NSTimer *meterTimer;
 @property(nonatomic,assign) BOOL updating;
+@property(nonatomic,strong) NSDictionary *lastMeter;
 @property(nonatomic,assign) BOOL warningRequested;
 @property(nonatomic,assign) double totalBytes;
 @end
@@ -44,9 +45,10 @@ static NSDictionary *RunEngine(NSArray *args) {
  if(self.updating||(!self.card.isVisible&&!self.window.isVisible))return;
  self.updating=YES;
  dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{
-  NSDictionary *disk=RunEngine(@[@"-I",@"-B",engine(),@"disk"]);
+  NSDictionary *disk=RunEngine(@[@"-I",@"-B",engine(),@"monitor"]);
   dispatch_async(dispatch_get_main_queue(),^{
    self.updating=NO;
+   if(disk[@"watch"])self.lastMeter=disk;
    if([disk[@"total"] doubleValue]>0)self.totalBytes=[disk[@"total"] doubleValue];
    [self.card updateDisk:disk];
    if(self.window.isVisible && [disk[@"total"] doubleValue]>0)
@@ -135,7 +137,18 @@ static NSDictionary *RunEngine(NSArray *args) {
   [self.files trash:body[@"arg"] verify:^NSDictionary *(NSString *key){
    return RunEngine(@[@"-I",@"-B",engine(),@"verifyOutput",key]);
   } reply:^(NSDictionary *payload){
-   [self.web callAsyncJavaScript:@"window.receive(token, payload)" arguments:@{@"token":token,@"payload":payload} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
+   void (^finish)(NSDictionary *)=^(NSDictionary *result){
+    [self.web callAsyncJavaScript:@"window.receive(token, payload)" arguments:@{@"token":token,@"payload":result} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
+   };
+   if (![payload[@"trashed"] boolValue]) {finish(payload);return;}
+   // Only a successful native move can submit metadata. WebKit cannot write receipts.
+   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+    NSData *json=[NSJSONSerialization dataWithJSONObject:payload[@"entry"] options:0 error:NULL];
+    NSString *entry=[[NSString alloc] initWithData:json encoding:NSUTF8StringEncoding];
+    NSDictionary *saved=RunEngine(@[@"-I",@"-B",engine(),@"recordTrash",entry?:@"{}"]);
+    NSDictionary *result=saved[@"error"]?@{@"trashed":@YES,@"recordError":saved[@"error"]}:@{@"trashed":@YES,@"receipt":saved};
+    dispatch_async(dispatch_get_main_queue(),^{finish(result);});
+   });
   }];
   return;
  }
@@ -203,10 +216,14 @@ static NSDictionary *RunEngine(NSArray *args) {
    if([op isEqual:@"clean"])[self refreshSpace:nil];
    if([obj[@"disk"] isKindOfClass:NSDictionary.class]){
     self.totalBytes=[obj[@"disk"][@"total"] doubleValue];
-    [self.card updateDisk:obj[@"disk"]];
+    NSMutableDictionary *meter=[obj[@"disk"] mutableCopy];
+    if(self.lastMeter[@"recentLoss"] && [meter[@"free"] doubleValue]<=[self.lastMeter[@"free"] doubleValue]+1e8)
+     meter[@"recentLoss"]=self.lastMeter[@"recentLoss"];
+    [self.card updateDisk:meter];
    }
    NSMutableDictionary *payload=[obj mutableCopy];
    if([op isEqual:@"status"]){
+    if(self.lastMeter[@"watch"])payload[@"watch"]=self.lastMeter[@"watch"];
     payload[@"warningGB"]=@(SpaceWarningGB());
     payload[@"warningRequested"]=@(self.warningRequested);
     self.warningRequested=NO;

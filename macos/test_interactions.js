@@ -16,7 +16,7 @@ const rows=['首项.png','中文 #& 1.png','报表.xlsx','审批.pdf','重复.pn
 });
 const result={items:rows,previousWeek:['2026-12-07','2026-12-14'],roots:['~/Desktop/Sample A/outputs','~/Desktop/B/outputs'],warnings:[]};
 const calls=[],errors=[];
-let stale=false;
+let stale=false,batch=null;
 function bridge(op,arg){
  calls.push([op,arg]);
  if(op==='status')return {disk,history:[],rules:[],warningGB:80};
@@ -38,7 +38,8 @@ function bridge(op,arg){
  if(op==='outputs')return result;
  if(op==='outputLarge'||op==='outputThumb')return {png:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg=='};
  if(op==='outputPreview'||op==='outputOpen'||op==='outputReveal')return {};
- if(op==='outputTrash')return stale?{error:'文件已变更，请重新查询'}:{trashed:true};
+ if(op==='outputTrash')return stale?{error:'文件已变更，请重新查询'}:{trashed:true,receipt:{action:'trash',count:1,skipped:0,processed:1024,at:disk.at,before:null,after:null,delta:null,details:[['图片',rows[1].path,1]],warnings:[]}};
+ if(op==='clean'&&batch)return batch;
  throw Error(op+' forbidden')
 }
 async function run(browser){
@@ -62,6 +63,25 @@ async function run(browser){
   const answer=(await page.locator('#messages .reply:not([data-earlier])').allTextContents()).join(' ');
   console.log(text,'→',answer.slice(0,180));assert.match(answer,match)
  }
+ await page.waitForSelector('#groups .row');
+ await page.evaluate(d=>window.updateSpace({...d,watch:{
+  events:[{start:'2026-12-20 23:57:00',end:d.at,loss:1e9,before:82e9,after:81e9,method:'APFS',
+  missing:['wps'],wpsChanged:true,eligible:0,changes:[{key:'go',before:0,after:750e6,change:750e6}],
+  writers:[{name:'com.kingsoft.wpsoffice.mac',written:3162816512,start:'2026-12-20 23:55:00',end:d.at}]}],
+  names:{go:'Go 编译缓存',wps:'WPS 待安装更新'},paths:{go:'/Users/example/Library/Caches/go-build',wps:'/Users/example/WpsUpdate/Bundle'},
+  sizes:{go:750e6,wps:null},threshold:500e6}}),disk);
+ assert.match(await page.locator('#watch.alert').innerText(),/1.00 GB.*|750.0 MB/);
+ await button('查看并处理').click();
+ const info=await page.locator('#dialogbody').innerText();
+ assert.match(info,/WPS Office 写入 3.16 GB/);
+ assert.match(info,/未能读取/);
+ assert.match(info,/Go 编译缓存 .*750.0 MB/);
+ await button('复核可清缓存').click();
+ await page.waitForSelector('#dialogbody:has-text("缓存复核结果")');
+ assert.match(await page.locator('#dialogbody').innerText(),/没有符合条件/);
+ await button('知道了').click();
+ assert.equal(calls.filter(([op])=>op==='clean'||op==='outputTrash').length,0);
+ console.log('Drop notice, WPS evidence, protected scope and no implicit cleanup passed');
  await reopen();
  await ask('周五装完工具后是不是它吃了12GB？',/不足以认定/);
  await ask('今日开发项目有什么突增吗',/样本甲.*5.00 GB/);
@@ -91,6 +111,10 @@ async function run(browser){
  await ask('删除这张',/核对.*中文/);
  await button('确认移到废纸篓').click();
  await page.waitForFunction(()=>document.querySelector('#items').innerText.includes('报表.xlsx'));
+ assert.equal(await page.locator('#outcome').isVisible(),true);
+ assert.match(await page.locator('#outcome').innerText(),/已移到废纸篓.*图片[\s\S]*中文 #& 1.png[\s\S]*不计入已释放空间/);
+ await ask('刚才清理完成了吗？',/已移到废纸篓/);
+ await button('快速查看').click();
  assert.equal(calls.filter(x=>x[0]==='outputPreview').at(-1)[1],'id2');
  console.log('确认后',await last());
  await ask('这份在哪个项目',/样本甲/);
@@ -103,6 +127,8 @@ async function run(browser){
  await ask('帮我把周一.png文件删除了',/核对.*周一/);
  stale=true;await button('确认移到废纸篓').click();
  await page.waitForFunction(()=>document.querySelector('#messages').innerText.includes('文件已变更'));
+ assert.match(await page.locator('#outcome').innerText(),/未确认移到废纸篓/);
+ await ask('清理成功了吗',/文件已变更/);
  await ask('只看表格',/1 项/);
  await ask('看上周修改的',/8 项/);
  await reopen();
@@ -123,6 +149,31 @@ async function run(browser){
  await ask('删掉它',/2 个文件/);
  assert.deepEqual(calls.filter(x=>['outputTrash','outputOpen','outputReveal'].includes(x[0])),[['outputTrash','id1'],['outputTrash','id6'],['outputOpen','id1'],['outputReveal','id1']]);
  assert(!calls.find(([op,arg])=>op==='clean'||op==='agent'&&arg[0]==='setHighlight'));
+ await page.click('#leave');
+ await page.click('nav [data-i="3"]');
+ assert.match(await page.locator('#secondary').innerText(),/中文 #& 1.png/);
+ await page.click('[data-do="record"]');
+ assert.match(await page.locator('#dialogbody').innerText(),/不计入已释放空间/);
+ await page.click('[data-do="close"]');
+ await page.click('nav [data-i="0"]');
+ await reopen();
+ const receipt={at:disk.at,count:1,skipped:0,details:[['输出图片',rows[0].path,1]],before:81e9,after:81e9+1024,delta:1024,processed:1024,warnings:[]};
+ for(const [result,pattern] of [
+  [receipt,/手动清理 · 完成[\s\S]*含 1 张图片[\s\S]*净增/],
+  [{...receipt,skipped:1,skipDetails:[{path:'test',reason:'正在使用',count:1}]},/部分完成[\s\S]*正在使用/],
+  [{...receipt,count:0,skipped:1,processed:0,details:[],delta:null},/全部跳过[\s\S]*永久删除 0/],
+  [{error:'清单已改变'},/未确认完成[\s\S]*清单已改变/]]){
+   batch=result;
+   await ask('能清多少？',/候选/);
+   await ask('清理完成了吗',/只完成了扫描，尚未删除文件/);
+   await ask('选第1项',/已选/);
+   await ask('清理选中',/永久删除/);
+   await button('确认永久删除').click();
+   await page.waitForSelector('#outcome:not([hidden])');
+   assert.match(await page.locator('#outcome').innerText(),pattern);
+   await ask('清理完成了吗',pattern)
+ }
+ assert.equal(calls.filter(([op])=>op==='clean').length,4);
  assert.deepEqual(errors,[]);
  console.log('Interaction suite passed')
 }

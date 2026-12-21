@@ -81,6 +81,21 @@ def record(row):
     with os.fdopen(fd,'w') as f:
         json.dump(items,f,ensure_ascii=False)
     os.replace(temp,DATA/'history.json')
+def record_trash(entry):
+    # Moving to Trash is recoverable. No deletion or reclaimed bytes are implied.
+    path=Path(entry['path'])
+    if not path.is_relative_to(HOME) or '..' in path.parts or entry['type'] not in ONE_TYPES.values():
+        raise ValueError('无法核实移动记录')
+    if type(entry['size']) is not int or entry['size']<0:raise ValueError('文件占用无效')
+    fd=locked()
+    try:
+        row=dict(at=stamp(),auto=False,action='trash',count=1,skipped=0,
+                 details=[[entry['type'],str(path),1]],processed=entry['size'],
+                 before=None,after=None,delta=None,warnings=[])
+        record(row)
+        return row
+    finally:os.close(fd)
+
 def opened():
     r=cmd(['/usr/sbin/lsof','-nP','-u',str(os.getuid()),'-Fn'],35)
     names={os.fsdecode(x[1:]) for x in r.stdout.splitlines() if x.startswith(b'n/')}
@@ -945,7 +960,9 @@ def cleanup(ids=None,auto=False):
                  after=after['free'],delta=after['free']-before['free'] if count and before['method']==after['method'] else None,
                  warnings=sorted(warnings),notes=notes,planned=planned,processed=processed,
                  skipDetails=skips,methods=[before['method'],after['method']])
-        record(row)
+        try:record(row)
+        except (OSError,ValueError):
+            row['recordError']='本次结果未写入清理记录，请保留当前回执。'
         return row
     finally:os.close(lock)
 def agent_owned():
@@ -1094,6 +1111,7 @@ def main():
         sys.path.insert(0,str(Path(__file__).resolve().parent))
         import reports
         return reports.run(sys.modules[__name__],op)
+    if op=='recordTrash':return record_trash(json.loads(sys.argv[2]))
     if op=='verifyOutput':return verify_output(sys.argv[2])
     if op=='status':return status()
     if op=='finishIntro':return finish_intro()
@@ -1112,6 +1130,10 @@ def main():
         if not isinstance(args,list) or len(args)!=2 or not all(isinstance(v,str) for v in args):raise ValueError('无效设置')
         return set_mode(*args)
     if op=='usage':return usage()
+    if op=='monitor':
+        sys.path.insert(0,str(Path(__file__).resolve().parent))
+        import monitor
+        return monitor.tick(sys.modules[__name__])
     if op=='disk':return disk()
     if op=='clean':
         ids=json.loads(sys.argv[2])

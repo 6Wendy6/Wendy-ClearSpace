@@ -74,6 +74,7 @@ async function saveWarning(){
  }finally{data.savingWarning=false;if($('#warningSave'))$('#warningSave').disabled=false}
 }
 function hero(){
+ drawWatch();
  let d=data.disk;if(!d)return;
  let pct=100*d.free/d.total,margin=d.free-Math.round(data.warningGB*100)*1e7,low=margin<0;
  let waves=Array.from({length:20},(_,i)=>'<path d="M 280 '+(236+i*3)+' C 470 '+(155+i*6)+' 474 '+(12+i*8)+' 625 '+(38+i*8)+' S 745 '+(70+i*5)+' 890 '+(-42+i*9)+'"/>').join('');
@@ -102,14 +103,47 @@ function list(){
  $('#notice').innerHTML=svg('shield',16)+'<div>只处理符合规则的缓存、日志和一次性文件，跳过源码、数据库、备份和废纸篓。'+(data.warnings.length?'<br>'+esc(data.warnings.join(' · ')):'')+'</div>';
  if(!data.scanning&&!data.scanError&&!body.includes('未完成')&&!a.length)$('#notice').innerHTML+='<button class="text" style="flex-shrink:0" data-do="tab" data-i="1">查看项目占用 '+svg('right',15)+'</button>';
  const last=data.history[0];
- $('#last').innerHTML=data.scanning||a.length?'':'<div class="row panel">'+icon(last?'time':'clock','blue')+'<div class="info"><b>'+(last?'上次'+(last.auto?'自动':'手动')+'清理 · '+last.count+' 个文件':data.enabled?'已开启每日清理':'每日清理已关闭')+'</b><p>'+(last?esc(last.at)+' · 清理后可用 '+gb(last.after)+' GB':data.enabled?'每天 08:00 检查已开启的规则。':'可以在自动清理中设置每日任务。')+'</p></div><button class="text" data-do="tab" data-i="'+(last?3:2)+'">'+(last?'查看记录':'管理计划')+svg('right',15)+'</button></div>';
+ $('#last').innerHTML=data.scanning&&!last?'':'<div class="row panel">'+icon(last?'time':'clock','blue')+'<div class="info"><b>'+esc(last?receiptTitle(last):data.enabled?'已开启每日清理':'每日清理已关闭')+'</b><p>'+esc(last?last.at+' · '+receiptBrief(last):data.enabled?'每天 08:00 检查已开启的规则。':'可以在自动清理中设置每日任务。')+'</p></div><button class="text" data-do="tab" data-i="'+(last?3:2)+'">'+(last?'查看记录':'管理计划')+svg('right',15)+'</button></div>';
  controls()
 }
 function details(i){
  const g=data.groups[i];
  modal(esc(g.name)+' · '+size(g.size),'<p class="path">'+esc(g.root)+'</p><p>'+esc(g.desc)+'，'+retention(g.days)+'。共 '+g.count+' 个文件。</p><div class="filelist">'+g.files.map(([p,n])=>'<div><span>'+esc(p)+'</span><small>'+size(n)+'</small></div>').join('')+'</div>','<button class="btn" data-do="locate" data-i="'+i+'">在访达中查看</button><button class="primary" data-do="choose" data-i="'+i+'">'+(data.selected.has(g.id)?'移出选择':'加入选择')+'</button>')
 }
-function delta(row){return row.delta==null?'未删除或无法比较':(row.delta>=0?'净增 ':'净减 ')+size(Math.abs(row.delta))}
+function delta(row){
+ if(row.action==='trash')return '未永久删除';
+ if(row.delta==null)return row.count?'无可比读数':'未删除';
+ return row.delta===0?'净变化为零':(row.delta>0?'净增 ':'净减 ')+size(Math.abs(row.delta))
+}
+function receiptTitle(r){
+ if(r.action==='trash')return '已移到废纸篓 · '+r.details[0][0]+' 1 项';
+ const result=r.skipped?(r.count?'部分完成':'全部跳过'):r.count?'完成':'没有符合条件的文件';
+ return (r.auto?'自动清理':'手动清理')+' · '+result
+}
+function receiptBrief(r){
+ if(r.action==='trash')return '「'+r.details[0][1].split('/').at(-1)+'」可恢复，清空前仍占用空间';
+ const images=(r.details||[]).reduce((sum,[kind,path,n])=>sum+(/输出图片|日报图/.test(kind)||/\.(png|gif|webp|jpe?g)$/i.test(path)?n:0),0);
+ return '永久删除 '+r.count+' 个文件'+(images?'（含 '+images+' 张图片）':'')+'，跳过 '+r.skipped+' 个'+(r.processed!=null?'，已删除文件占用 '+size(r.processed):'')
+}
+function receiptMessage(r){
+ const lines=[receiptTitle(r)+' · '+r.at,receiptBrief(r)];
+ if(r.action==='trash')lines.push('文件占用 '+size(r.processed)+'，不计入已释放空间。');
+ else{
+  lines.push('可用空间 '+gb(r.before)+' GB → '+gb(r.after)+' GB，'+delta(r)+'。');
+  if(r.skipped)lines.push('跳过原因 · '+((r.skipDetails||r.skips||[])[0]?.reason||'旧回执未记录具体原因'));
+  if(r.warnings?.length)lines.push('扫描有范围限制，详见清理记录。')
+ }
+ if(r.recordError)lines.push(r.recordError);
+ return lines.join('\n')
+}
+function receiptDetails(row){
+ const files=(row.details||[]).map(([kind,path,n])=>'<div><span>'+esc(kind)+' · '+short(path)+'</span><small>'+n+' 个</small></div>');
+ for(const x of row.skipDetails||[])files.push('<div><span>跳过 · '+short(x.path)+' · '+esc(x.reason)+'</span><small>'+x.count+' 个</small></div>');
+ return '<div class="filelist">'+files.join('')+'</div><p>'+esc((row.warnings||[]).join(' · '))+'</p>'+(row.notes||[]).map(n=>'<p class="path">'+esc(n)+'</p>').join('')
+}
+function showReceipt(r){
+ modal(esc(receiptTitle(r)),'<p>'+esc(receiptMessage(r).split('\n').slice(1).join('\n')).replace(/\n/g,'<br>')+'</p><p>'+esc(r.at)+'</p>'+receiptDetails(r))
+}
 function renderUsage(query=''){
  let rows=data.rows||[],max=rows[0]?.size||1;
  $('#usage').innerHTML=rows.map((r,i)=>![r.name,...(r.paths||[r.path])].some(v=>v.toLowerCase().includes(query.toLowerCase()))?'':'<div class="row">'+icon(i===0?'disk':'folder',r.kind.includes('保护')?'purple':'blue')+'<div class="info"><b class="clip" title="'+esc(r.path)+'">'+esc(r.name)+'</b><p class="clip">'+esc(r.kind)+(r.paths?.length>1?'':(' · '+short(r.path)))+'</p><div class="bar"><i style="width:'+Math.max(.3,r.size*100/max)+'%"></i></div></div><div class="size"><strong>'+(r.partial?'≥ ':'')+size(r.size)+'</strong><p>'+(r.change==null?'首次统计':(r.change===0?'无变化':(r.change>0?'+':'−')+size(Math.abs(r.change))))+'</p></div><button data-do="locate" data-i="'+i+'" class="plain" aria-label="在访达中显示">'+svg('find')+'</button></div>').join('')||'<div class="block">没有匹配的项目</div>'
@@ -436,7 +470,7 @@ function render(){
  if(t===6)reportPage();
  if(t===4)projectPage();
  if(t===5)outputPage();
- if(t===3)sec.innerHTML='<div class="panel">'+(data.history.map((row,i)=>'<div class="row">'+icon(row.auto?'auto':'time',row.auto?'':'blue')+'<div class="info"><b>'+(row.auto?'自动清理':'手动清理')+' · '+row.count+' 个文件</b><p>'+esc(row.at)+'</p></div><div class="size"><strong class="'+(row.delta>0?'good':'')+'">'+delta(row)+'</strong><p>可用 '+gb(row.after)+' GB</p></div><button data-do="record" data-i="'+i+'" class="plain">'+svg('right')+'</button></div>').join('')||'<div class="busy">'+icon('time','blue')+'<p>尚无清理记录。首次执行后会显示实际空间变化。</p></div>')+'</div><div class="note">净变化取自清理前后的磁盘读数。共享文件块和其他程序的并发写入都可能影响结果。</div>';
+ if(t===3)sec.innerHTML='<div class="panel">'+(data.history.map((row,i)=>'<div class="row">'+icon(row.auto?'auto':'time',row.auto?'':'blue')+'<div class="info"><b>'+esc(receiptTitle(row))+'</b><p>'+esc(row.at+' · '+receiptBrief(row))+'</p></div><div class="size"><strong class="'+(row.delta>0?'good':'')+'">'+delta(row)+'</strong><p>'+(row.action==='trash'?'占用 '+size(row.processed):'可用 '+gb(row.after)+' GB')+'</p></div><button data-do="record" data-i="'+i+'" class="plain">'+svg('right')+'</button></div>').join('')||'<div class="busy">'+icon('time','blue')+'<p>尚无清理记录。首次执行后会显示实际空间变化。</p></div>')+'</div><div class="note">净变化取自清理前后的磁盘读数。共享文件块和其他程序的并发写入都可能影响结果。</div>';
 }
 let scanInProgress=null;
 function scan(){
@@ -456,6 +490,9 @@ async function usage(){
 }
 async function status(){Object.assign(data,await call('status'));render()}
 async function action(op,i){
+ if(op==='watchDetail')return showWatch();
+ if(op==='watchScan')return watchScan();
+ if(op==='watchWps')return window.webkit.messageHandlers.care.postMessage({op:'finder',arg:data.watch.paths.wps,token:0});
  if(op==='warning')return window.showWarning();
  if(op==='presetWarning'){$('#warningField').value=i;warningState();$('#warningField').focus();return}
  if(op==='saveWarning')return saveWarning();
@@ -484,10 +521,14 @@ async function action(op,i){
  if((op==='toggle'&&data.enabled||op==='allowSchedule'&&!data.enabled)&&!data.working){
   if(op==='allowSchedule')$('dialog').close();
 data.working=true;try{data.enabled=(await call(data.enabled?'disable':'enable')).enabled;info(data.enabled?'已开启每日清理':'已关闭每日清理')}finally{data.working=false;render()}}
- if(op==='record'){let r=data.history[i];modal(delta(r),'<p>'+esc(r.at)+' · 已删除 '+r.count+' 个文件，跳过 '+r.skipped+' 个</p><p>可用空间 '+gb(r.before)+' GB → '+gb(r.after)+' GB</p><div class="filelist">'+r.details.map(([n,p,c])=>'<div><span>'+esc(n)+' · '+short(p)+'</span><small>'+c+' 个</small></div>').join('')+'</div><p>'+esc(r.warnings.join(' · '))+'</p>'+(r.notes||[]).map(n=>'<p class="path">'+esc(n)+'</p>').join(''))}
+ if(op==='record')showReceipt(data.history[i]);
  if(op==='execute'&&!data.working){
   $('dialog').close();data.working=true;controls();$('#clear').textContent='正在核验…';
-  try{let row=await call('clean',[...data.selected]);await status();modal('清理完成 · '+delta(row),'<p>已删除 '+row.count+' 个文件，跳过 '+row.skipped+' 个。<br>可用空间 '+gb(row.before)+' GB → '+gb(row.after)+' GB。</p>')}
+  try{
+   const row=await call('clean',[...data.selected]);
+   showReceipt(row);
+   await status().catch(()=>info('记录刷新失败，请稍后刷新。'))
+  }catch(e){modal('清理未确认完成','<p>'+esc(e.message)+'</p><p>请刷新清单核实状态。</p>')}
   finally{data.working=false;$('#clear').textContent='查看并清理';scan()}
  }
 }
@@ -518,4 +559,62 @@ window.reopenOverview=()=>{
  action('tab',0);
  scan()
 };
-window.updateSpace=sample=>{data.disk=sample;hero();if($("dialog").open&&$("#warningField"))warningState()};
+window.updateSpace=sample=>{if(sample.watch)data.watch=sample.watch;data.disk=sample;hero();if($("dialog").open&&$("#warningField"))warningState()};
+
+// Keep monitoring independent from the selection, dialogs and manual scan.
+function drawWatch(){
+ const w=data.watch,el=$('#watch');
+ if(!w||!el)return;
+ el.hidden=false;
+ if(w.error){el.textContent=w.error;return}
+ const event=w.events[0];
+ const low=event && data.disk.method===event.method && data.disk.free<=event.before-w.threshold;
+ const active=low && data.disk.at>=event.end && Date.parse(data.disk.at.replace(' ','T'))-Date.parse(event.end.replace(' ','T'))<600000;
+ el.classList.toggle('alert',!!active);
+ const summary=event?((active?'可用空间骤降 ':'上次骤降 ')+size(event.loss)+' · '+event.end.slice(5,16)):'每分钟监测 · 10 分钟内减少 '+size(w.threshold)+' 时提醒';
+ let changes=event?.changes.filter(c=>c.change>0).slice(0,2).map(c=>w.names[c.key]+' +'+size(c.change))||[];
+ if(event?.wpsChanged&&event.missing.includes('wps'))changes.push('WPS 更新目录有变动，大小未读到');
+ const hint=event?(changes.join(' · ')||'尚未定位到具体目录，查看系统写入线索'):'自动核对缓存和更新目录，清理前仍按规则复核。';
+ el.innerHTML='<div class="watchTop"><div><b>'+esc(summary)+'</b><p>'+esc(hint)+'</p></div><button class="text" data-do="watchDetail">'+(event?'查看并处理':'监测范围')+'</button></div>'
+}
+function showWatch(){
+ const w=data.watch;
+ const labels={'com.kingsoft.wpsoffice.mac':'WPS Office','com.openai.codex':'Codex','com.apple.logd':'系统日志','com.google.Chrome':'Chrome'};
+ const fmt=t=>esc(t.slice(5));
+ let html='<p>每分钟检查一次。10 分钟内可用空间减少 '+size(w.threshold)+' 就记录，保留最近 12 次。磁盘变化、目录变化与写入量分别核对。</p>';
+ for(const [i,r] of w.events.entries()){
+  html+='<details class="watchRow" '+(!i?'open':'')+'><summary><b>'+fmt(r.start)+' → '+fmt(r.end)+' · 减少 '+size(r.loss)+'</b></summary>'+
+   '<p>'+esc(r.method)+' 可用 '+gb(r.before)+' GB → '+gb(r.after)+' GB</p>';
+  for(const c of r.changes)html+='<p>'+esc(w.names[c.key])+' '+(c.change>0?'+':'−')+size(Math.abs(c.change))+'（'+size(c.before)+' → '+size(c.after)+'）</p>';
+  if(!r.changes.length)html+='<p>没有测到至少 1 MB 的目录变化，暂时无法定位。</p>';
+  if(r.eligible!=null)html+='<p>'+fmt(r.checkedAt||r.end)+' 按规则核实的可清缓存 '+size(r.eligible)+'，处理前会重新检查。</p>';
+  if(r.limited)html+='<p>部分项目正在使用或无法核实，已跳过。</p>';
+  if(r.wpsChanged)html+='<p>WPS 更新目录的修改时间在这个区间内。</p>';
+  if(r.missing.length)html+='<p>缺少可比读数或权限不足 · '+r.missing.map(k=>esc(w.names[k])).join('、')+'</p>';
+  html+='<p><b>系统写入线索</b> · 可包含重复写入，统计区间可能更长，不能当作新增或可清空间。</p>';
+  html+=(r.writers||[]).map(a=>'<p>'+esc(labels[a.name]||a.name)+' 写入 '+size(a.written)+' · '+fmt(a.start)+' → '+fmt(a.end)+'</p>').join('')||
+   (r.writers?'<p>没有可核对的进程增量或系统统计不可用。</p>':'<p>暂无覆盖这段时间的进程读数。管家持续运行时会在下降约 11 分钟后尝试补查。</p>');
+  html+='</details>'
+ }
+ html+='<h3>当前监测范围</h3>';
+ for(const [k,n] of Object.entries(w.names)){
+  const v=w.sizes[k];
+  html+='<div class="watchRow"><b>'+esc(n)+' · '+(v==null?'未能读取':size(v))+'</b><p class="path">'+short(w.paths[k])+'</p>';
+  if(k==='wps'&&v===0)html+='<p>当前没有测到待安装文件。</p>';
+  else if(k==='wps')html+='<p>待安装版本保留，压缩包与解压副本可能同时存在。请先核实版本，移除可能导致重新下载。</p><button class="text" data-do="watchWps">在访达中核对更新</button>';
+  else if(k==='vm'||k==='codex'||k==='swap')html+='<p>仅查看，受保护。</p>';
+  else html+='<p>'+(k==='go'?'编译后会重新生成。当天或正在使用的文件保留。':'仅检查已安装版本。')+'</p>';
+  html+='</div>'
+ }
+ html+='<p>复核会重新扫描，单列 Go、Chrome 和江湖贾维斯缓存。不会自动勾选、删除或更改每日任务。</p>';
+ modal('空间异常与处理',html,'<button class="primary" data-do="watchScan">复核可清缓存</button>')
+}
+async function watchScan(){
+ if(data.working)return;
+ $('dialog').close();
+ await scan();
+ if(data.scanError)return info(data.scanError);
+ const ids=data.groups.map((g,i)=>['go','chrome_download','jarvis'].includes(g.key)?i:-1).filter(i=>i>=0);
+ const rows=ids.map(i=>'<div class="watchRow"><button class="text" data-do="detail" data-i="'+i+'">'+esc(data.groups[i].name)+' · '+size(data.groups[i].size)+' · 查看清单</button></div>').join('');
+ modal('缓存复核结果',rows||'<p>当前没有符合条件的监测缓存。当天生成、使用中或版本无法核实的项目会保留。</p>')
+}

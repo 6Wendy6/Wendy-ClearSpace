@@ -117,6 +117,7 @@ def receipt(e):
     rows=e.history()
     if not rows:return dict(receipt=None)
     r=rows[0]
+    if r.get('action')=='trash':return dict(receipt=r)
     methods=r.get('methods')
     delta=r.get('delta')
     if methods and methods[0]!=methods[1]:delta=None

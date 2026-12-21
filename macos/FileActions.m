@@ -128,7 +128,7 @@ static NSDictionary *thumbnail(NSDictionary *row, BOOL large) {
             NSError *error=nil;
             BOOL moved=[NSFileManager.defaultManager trashItemAtURL:[NSURL fileURLWithPath:row[@"path"]]
                                       resultingItemURL:nil error:&error];
-            if (moved) reply(@{@"trashed":@YES});
+            if (moved) reply(@{@"trashed":@YES,@"entry":@{@"path":row[@"path"],@"size":row[@"size"],@"type":row[@"type"]}});
             else reply(@{@"error":error.localizedDescription?:@"无法移入废纸篓，未尝试永久删除。"});
         });
     });

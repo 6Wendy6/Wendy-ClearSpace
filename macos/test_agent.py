@@ -79,6 +79,19 @@ class Agent(unittest.TestCase):
             self.assertEqual((row['change'],row['median']),(4*GB,2*GB))
             entries[:6]=[]
             self.assertIsNone(agent.growth(e,'today')['ranked'][0]['median'])
+    def test_trash_history(self):
+        import reports
+        entry=dict(path=str(self.image),type='图片',size=1024)
+        row=e.record_trash(entry)
+        self.assertEqual(agent.receipt(e)['receipt'],row)
+        self.assertEqual(row['action'],'trash')
+        self.assertIsNone(row['delta'])
+        e.record_trash(entry)
+        report=reports.day_report(dt.date.today(),[],e.history(),None,e.stamp())
+        self.assertFalse(report['legacy'])
+        self.assertEqual(report['graph'],[])
+        self.assertTrue(all(x['trash'] for x in report['events']))
+        self.assertTrue(self.image.exists())
     def test_old(self):
         with patch.object(e,'history',lambda:[dict(at='then',count=1,before=1,after=3,delta=2)]):
             self.assertIsNone(agent.receipt(e)['receipt']['processed'])

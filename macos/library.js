@@ -170,11 +170,11 @@ async function libraryView(r,ui){
  if(i>=0)x=rows[i];
  const resume=()=>l.current?go('preview',{x:l.current,silent:true}):back();
  if(r.action==='trash'){
-  if(x.manualBlock){say(x.name+' 无法移动。'+x.manualBlock);return resume()}
-  phase('trashConfirm');step.textContent='核对单个文件';
+  if(x.manualBlock){ui.feedback('已跳过「'+x.name+'」，没有移动。'+x.manualBlock,'notice');return resume()}
+  $('#outcome').hidden=true;phase('trashConfirm');step.textContent='核对单个文件';
   items.innerHTML='<div class="investigation">'+meta(x)+'<div class="finding">移到 Mac 废纸篓，清空前可恢复。不会改变自动清理规则，也不会立即腾出磁盘空间。</div></div>';
   say('请核对「'+x.name+'」的完整路径。只有点击确认才移到废纸篓。');
-  s.cancel=()=>{say('已取消，文件未移动。');resume()};
+  s.cancel=()=>{ui.feedback('已取消，文件未移动。','notice');resume()};
   next('取消',s.cancel,'btn');
   next('确认移到废纸篓',async()=>{
    phase('busy');ui.clear();step.textContent='正在复核文件身份、授权和保护规则';
@@ -182,11 +182,20 @@ async function libraryView(r,ui){
     const v=await call('outputTrash',x.id);
     if(!v.trashed)throw Error('未收到移动成功的回执，请复查。');
     l.rows=l.rows.filter(y=>y.path!==x.path||y.fingerprint!==x.fingerprint);s.refs.delete(x.path+'\n'+x.fingerprint);renderRefs(ui);
-    say('已移到废纸篓，可还原「'+x.name+'」。');
+    if(v.receipt){
+     data.history=[v.receipt,...data.history].slice(0,90);
+     if(data.tab===3)render()
+    }
+    data.selected.clear();
+    data.groups=data.groups.filter(g=>g.id!==x.id);
+    const text=v.receipt?receiptMessage(v.receipt):'操作完成 · 「'+x.name+'」已移到废纸篓，可恢复，未永久删除。';
+    ui.feedback(text+(v.recordError?'\n历史记录保存失败。'+v.recordError:''),v.recordError?'notice':'ok');
+    if(data.tab===5)loadOutputs(true);
+
     const following=filtered()[i];
-    if(l.current?.path===x.path&&following)return go('preview',{x:following});
+    if(l.current?.path===x.path&&following)return go('preview',{x:following,silent:true});
     back()
-   }catch(e){say(e.message);back()}
+   }catch(e){ui.feedback('未确认移到废纸篓。「'+x.name+'」'+e.message,'error');back()}
   },'primary danger');return
  }
  if(r.action==='describe'){

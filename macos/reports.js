@@ -37,7 +37,7 @@ function reportBody(r){
  }else html+='<p class="note">还没有两次可比的目录记录，暂不能计算各目录净增减。</p>';
  if(r.created.length)html+='<h3>新增线索</h3><p>以下文件在当天创建，生成日报时仍然存在。大小按当时占用统计，包含后来修改的内容，不能当作当天净增量。</p>'+changeList('新建文件所在目录',r.created,'born');
  html+='<h3>当天清理记录</h3><div class="panel reportList">'+(r.events.length?r.events.map(x=>
- '<article><div class="repName"><b>'+esc(x.at.slice(11,16))+' · '+(x.auto?'自动':'手动')+'清理 '+x.count+' 项</b><span>可用变化 '+signedSize(x.delta)+'</span></div><p>'+
+ '<article><div class="repName"><b>'+esc(x.at.slice(11,16))+' · '+(x.trash?'移到废纸篓':x.auto?'自动清理':'手动清理')+' '+x.count+' 项</b><span>'+(x.trash?'可恢复，未永久删除':'可用变化 '+signedSize(x.delta))+'</span></div><p>'+
  (Object.entries(x.kinds).map(([k,n])=>esc(k)+' × '+n).join('　')||'没有删除文件')+'</p></article>').join(''):'<article>当天没有管家清理记录。</article>')+'</div>';
  const notes=[...(r.checks||[])];
  if(r.issues.length)notes.push('以下目录读取受限，无法完整归因。'+r.issues.join('、'));

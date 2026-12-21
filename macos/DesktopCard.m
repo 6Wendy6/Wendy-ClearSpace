@@ -137,7 +137,9 @@ static void Label(NSString *s,CGFloat x,CGFloat y,NSFont *f,NSColor *c) {
   [[[NSGradient alloc] initWithStartingColor:accent endingColor:low?Blue(255,164,80,1):white] drawInBezierPath:bar angle:0];
  }
  NSFont *small=[NSFont systemFontOfSize:11.5 weight:NSFontWeightMedium];
- if(valid){
+ if(valid && [self.disk[@"recentLoss"] doubleValue]>0){
+  Label([NSString stringWithFormat:@"骤降 %.2f GB · 查看",[self.disk[@"recentLoss"] doubleValue]/1e9],17,124,small,Blue(255,218,147,1));
+ }else if(valid){
   Label([NSString stringWithFormat:@"已用 %.0f%%",used*100],17,124,small,white);
   NSString *capacity=[NSString stringWithFormat:@"共 %.0f GB",total];
   Label(capacity,147-Width(capacity,small),124,small,soft);

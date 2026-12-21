@@ -111,6 +111,7 @@ async function agentView(r,ui){
   const x=s.receipt=task==='skips'&&s.receipt?s.receipt:(await localQuery('receipt')).receipt;
   if(!live())return;
   if(!x)return show('清理回执','没有找到清理回执，无法核实。');
+  if(x.action==='trash')return show('最近一次操作',receiptMessage(x),'<p>'+esc(x.details[0][1])+'</p>');
   const b=n=>n==null?'未记录':size(n);
   const info=x.at+' · 选中占用 '+b(x.planned)+'，处理 '+x.count+' 个文件（'+b(x.processed)+'）。\n可用空间 '+b(x.before)+' → '+b(x.after)+'，净变化 '+signedSize(x.delta)+'。'+
    (x.processed!=null&&x.delta!=null?'处理量与净变化相差 '+signedSize(x.processed-x.delta)+'。':'')+'现有回执无法认定并发写入或快照等原因。';
