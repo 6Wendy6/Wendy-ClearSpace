@@ -501,11 +501,13 @@ $('#clear').onclick=()=>{
 };
 $('#logo').innerHTML=svg('disk',24);
 window.addEventListener('focus',()=>{
+ if(data.tab===0)refreshHighlight();
  if(data.tab===6&&!data.reporting&&!document.querySelector('dialog[open]'))loadReports();
  if(data.tab===4&&!data.working&&!document.querySelector('dialog[open]'))loadProjects()
 });
 $('#help').innerHTML='<button data-do="book">'+svg('log',18)+'开发手册</button>';
 status().then(()=>{
+ refreshHighlight();
  window.warningReady=true;
  if(data.warningRequested)window.showWarning();
  return scan()

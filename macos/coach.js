@@ -95,16 +95,21 @@ function fileRows(g){
 async function openCoach(){
  const d=$('#coach');
  if(d.open||data.working){info('操作尚未结束，请稍候');return}
+ const s={refs:new Map()};
+ const ui={s,say,items:null,phase:v=>{phase=v},next,run:inspect,clear:clearPanel,live,ask};
  const picked=new Set();
  let phase='scan',groups=[],approved=[],query={label:'全部候选'},report=null,scope='',warnings=[];
+ let investigation=null;
  let pendingQuery=null,visible=30,observer=null,showThumbs=false;
  const stale=new Set();
  d.innerHTML='<div class="coachTop"><div class="flex">'+icon('compass')+'<div><h2>清理向导</h2><p>本机查询 · 逐项核对 · 点击确认后清理</p></div></div><button class="btn" id="leave">结束向导</button></div>'+
- '<div class="split"><section id="talk"><div id="messages" role="log" aria-live="polite"></div><div id="confirmSlot" hidden></div><div id="prompts"></div><form id="ask"><input id="question" maxlength="160" placeholder="查可删图片，或输入「选第 1、3 项」" aria-label="输入问题" autocomplete="off"><button class="primary">发送</button></form></section>'+
+ '<div class="split"><section id="talk"><div id="messages" role="log" aria-live="polite"></div><div id="confirmSlot" hidden></div><div id="fileRefs" hidden></div><div id="prompts"></div><form id="ask"><input id="question" maxlength="160" placeholder="问这周空间少在哪，或查可删图片" aria-label="输入问题" autocomplete="off"><button class="primary">发送</button></form></section>'+
  '<section id="check"><h3 id="step">正在检查</h3><div id="items"></div><div id="decision"></div></section></div>';
  d.showModal();
  const feed=$('#messages'),items=$('#items'),buttons=$('#decision'),leave=$('#leave'),step=$('#step');
- const live=()=>d.open&&feed===$('#messages')&&phase!=='closing';
+ Object.assign(ui,{items,step,buttons});
+ d.onpointerdown=e=>{if(!e.target.closest("#fileMenu"))$("#fileMenu")?.remove()};
+ function live(){return d.open&&feed===$('#messages')&&phase!=='closing'};
  const selectable=g=>g.allowed&&!stale.has(g.id);
  const selected=()=>groups.filter(g=>picked.has(g.id)&&selectable(g));
  const totals=rows=>rows.reduce((s,g)=>[s[0]+g.count,s[1]+g.size],[0,0]);
@@ -116,6 +121,11 @@ async function openCoach(){
   if(!text.trim()||phase==='busy'||phase==='closing')return;
   say(text,true);
   const cmd=coachCommand(text);
+  if(phase==='trashConfirm'){
+   if(cmd?.op==='cancel')s.cancel();
+   else say('请先点击确认移到废纸篓，或取消。文字不会执行删除。');
+   return
+  }
   if(phase==='review'){
    if(cmd?.op==='cancel'){picked.clear();choose();say('已取消，未删除任何文件。')}
    else say('正在核对清单。请点击「确认永久删除」或「返回调整」。文字不会执行删除。');
@@ -142,11 +152,11 @@ async function openCoach(){
   }
   if(phase==='choose'&&report&&/^(为什么没有|为什么没(?:有)?可清理的|为什么不能删|怎么没有|为什么是0|原因)[？?。]*$/.test(text.trim()))
    return say(stale.size?'文件状态已变化，请重新扫描。':scope+'\n'+coachSummary(groups));
-  const request=coachQuery(text,query);
+  const request=libraryIntent(text,s)||agentIntent(text,s,selected().length?selected():s.inspected?[s.inspected]:[],investigation)||spaceIntent(text,investigation)||coachQuery(text,query);
   if(request){
    if(phase==='scan'){
     pendingQuery=request;
-    return say('当前扫描完成后，将查询最近一次请求「'+request.label+'」。')
+    return say('当前扫描完成后，将查询最近一次请求「'+(request.label||'空间调查')+'」。')
    }
    return inspect(request)
   }
@@ -154,10 +164,11 @@ async function openCoach(){
   say(phase==='scan'?'正在扫描，请稍候。':answer(text,groups.filter(selectable),data.disk))
  }
  $('#ask').onsubmit=ev=>{ev.preventDefault();ask($('#question').value);$('#question').value=''};
- for(const title of ['哪些图片能删？','查表格','查缓存','能清多少？']){
+ for(const title of ['这周空间少在哪？','上周产出的图片和文档','项目占用排行','腾出 8 GB']){
   const b=document.createElement('button');b.textContent=title;b.onclick=()=>ask(title);$('#prompts').append(b)
  }
  function clearPanel(){
+  items.onscroll=items.onclick=items.onchange=null;$('#fileMenu')?.remove();
   observer?.disconnect();observer=null;
   buttons.replaceChildren();items.replaceChildren();items.scrollTop=0;
   $('#confirmSlot').replaceChildren();$('#confirmSlot').hidden=true;
@@ -170,7 +181,7 @@ async function openCoach(){
   d.close();d.replaceChildren();data.selected.clear();list()
  }
  leave.onclick=done;
- d.oncancel=e=>{e.preventDefault();if(phase==='review')choose();else done()};
+ d.oncancel=e=>{e.preventDefault();if($('#fileMenu'))$('#fileMenu').remove();else if(phase==='trashConfirm')s.cancel();else if(phase==='review')choose();else done()};
  function next(title,action,css='primary',parent=buttons){
   const b=document.createElement('button');b.type='button';b.className=css;b.textContent=title;b.onclick=action;parent.append(b);return b
  }
@@ -248,7 +259,7 @@ async function openCoach(){
   items.onclick=async e=>{
    const btn=e.target.closest('[data-preview]');
    if(!btn||phase!=='choose')return;
-   const g=groups[+btn.dataset.preview];
+   const g=groups[+btn.dataset.preview];s.inspected=g;
    try{await call('outputPreview',g.id)}
    catch(error){if(live())say(error.message)}
    finally{if(btn.isConnected&&g.allowed){invalidate(g);say('请重新扫描后再选择这项。查看输出图片不会延长保留期。')}}
@@ -273,7 +284,7 @@ async function openCoach(){
   phase='busy';leave.disabled=true;clearPanel();data.working=true;controls();
   $('#step').textContent='正在重新核对文件…';
   try{
-   const r=await call('clean',approved.map(g=>g.id));
+   const r=await call('clean',approved.map(g=>g.id));s.receipt=null;
    const text='已清理 '+r.count+' 个文件，跳过 '+r.skipped+' 个。可用空间 '+gb(r.before)+' GB → '+gb(r.after)+' GB。'+delta(r);
    say(text);$('#step').textContent='清理结果';items.textContent=text;
   }catch(e){
@@ -287,13 +298,66 @@ async function openCoach(){
    phase='result';leave.disabled=false;buttons.replaceChildren();next('重新扫描',()=>inspect(query),'btn');next('完成',done)
   }
  }
+ function evidence(r){
+  phase='evidence';step.textContent='空间调查 · 只读';
+  items.innerHTML=spacePanel(r);
+  if(r.up.length){
+   next('最大项哪天涨的？',()=>ask('最大的一项是哪天涨的？'),'btn');
+   next('哪些现在能清？',()=>ask('这里面哪些现在能清？'),'btn')
+  }
+  next('重新调查',()=>ask('重新调查'),'btn')
+ }
+ async function investigateRequest(request){
+  if(request.op==='investigate'){
+   investigation=null;
+   step.textContent='正在核实整盘读数和目录变化';
+   items.textContent='仅查看本机历史记录和相关目录，不会清理文件。';
+   const r=await call('investigate',[request.period]);
+   if(!live())return;
+   investigation={...r,estimate:request.estimate,causal:request.causal};
+   say(spaceSummary(investigation))
+  }else if(request.op==='when')say(spaceWhen(investigation));
+  evidence(investigation)
+ }
  async function inspect(request){
   phase='scan';clearPanel();picked.clear();approved=[];stale.clear();showThumbs=false;visible=30;
-  groups=[];report=null;query=request;scope=request.label;warnings=[];
+  groups=[];report=null;s.inspected=null;query=request;scope=request.label;warnings=[];
   step.textContent='正在扫描 · '+scope;
   items.innerHTML='<div class="busy">'+svg('scan',24,'spin')+'只读核对文件及使用状态…</div>';
   try{
-   if(request.types){
+   const other=!['agent','plan'].includes(request.op);
+   if(other){s.project=s.plan=s.object=s.receipt=s.growth=null;s.last=request.op}
+   if(request.op!=='library')s.lib=null;
+   if(!['scopeScan','evidence','when','investigate'].includes(request.op))investigation=null;
+   if(request.op==='library'){
+    await libraryView(request,ui)
+   }else if(request.op==='agent'){
+    await agentView(request,ui)
+   }else if(['investigate','when','evidence'].includes(request.op)){
+    await investigateRequest(request)
+   }else{
+   if(request.op==='plan'){
+    const result=await makePlan(request,ui);
+    if(!live()||!result){if(pendingQuery&&live()){const queued=pendingQuery;pendingQuery=null;return inspect(queued)}return}
+    groups=result.groups.map(g=>({...g,allowed:true}));warnings=result.warnings;scope=result.label
+   }else if(request.op==='scopeScan'){
+    const r=investigation;
+    const objects=request.largest?r.up.slice(0,1):r.up;
+    if(!objects.length){
+     say('没有已核实的增长目录，无法限定清理范围。没有扩大到全盘扫描。');
+     evidence(r);return
+    }
+    scope='增长目录复核';step.textContent='正在重新核对增长目录';
+    const res=await call('investigateScan',objects.map(x=>x.path));
+    if(!live())return;
+    warnings=res.warnings;
+    groups=res.groups.map(g=>({...g,allowed:true}));
+    const [n,b]=totals(groups);
+    say('沿用'+spaceSpan(r)+' 的 '+objects.length+' 个增长目录。'+(r.more&&!request.largest?'仅复核排名前 60 的目录。':'')+
+        '\n'+res.at+' 复核，'+(n?'当前有 '+n+' 个候选文件，占用 '+size(b)+'。':'当前没有核实到可清理项。')+
+        '这是现在的清单，不计入历史增量，也不保证能释放同等空间。'+(warnings.length?'部分范围已跳过。':''))
+   }else if(request.types){
+    investigation=null;
     const result=await call('outputs');
     if(!live())return;
     report=result;warnings=result.warnings;
@@ -301,6 +365,7 @@ async function openCoach(){
     showThumbs=request.text.includes('缩略图');
     say(report.at+' · '+scope+'\n'+coachSummary(groups)+(warnings.length?'\n部分目录已跳过，详见右侧。':''))
    }else{
+    investigation=null;
     await scan();
     if(!live())return;
     if(data.scanError)throw Error(data.scanError);
@@ -318,6 +383,7 @@ async function openCoach(){
     items.innerHTML='<div class="busy">'+icon('ok')+'<b>'+(report?'未找到匹配文件':'当前没有符合规则的清理项')+'</b></div><p class="warn">'+esc(warnings.join(' · '))+'</p>';
     next('重新扫描',()=>inspect(query),'btn');next('查看项目占用',async()=>{await done();action('tab',1)},'btn');next('完成',done)
    }
+   }
   }catch(e){
    if(!live())return;
    phase='error';groups=[];step.textContent='扫描未完成';items.textContent=e.message;say('扫描未完成。'+e.message);
@@ -327,8 +393,10 @@ async function openCoach(){
    const queued=pendingQuery;pendingQuery=null;return inspect(queued)
   }
  }
- say('可以问「哪些图片能删」「查表格」或「能清多少」。新查询会重置选择，扫描和输入文字都不会删除文件。');
- await inspect({label:'全部候选'})
+ say('可以问空间变化、清理效果，或说「帮我找到 月报.xlsx」。右键文件可添加到对话。查看和输入文字都不会删除文件。');
+ phase='idle';step.textContent='本机调查';
+ items.innerHTML='<div class="busy">'+icon('compass')+'<b>输入问题后，调查依据会显示在这里</b></div>';
+ next('扫描全部候选',()=>inspect({label:'全部候选'}),'btn')
 }
 async function handbook(){
  const r=await call('handbook');

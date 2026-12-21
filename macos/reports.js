@@ -52,7 +52,7 @@ function reportPage(){
  }
  const r=d.reports.find(v=>v.day===data.reportDay)||d.reports[0];
  el.innerHTML='<div class="repPage"><section class="repTools">'+(r?'<select id="reportDay" aria-label="选择日报日期">'+d.reports.map(v=>'<option '+(v.day===r.day?'selected ':'')+'value="'+esc(v.day)+'">'+esc(v.day)+'</option>').join('')+'</select>':'')+
- '<span>'+(d.enabled?'每天 09:00 · 已开启':'自动日报已关闭')+'</span><button class="text" data-do="reportToggle">'+(d.enabled?'关闭日报':'开启日报')+'</button><button class="btn" data-do="tab" data-i="0">去概览复扫</button></section>'+
+ '<span>'+(d.enabled?'每天 09:00 · 已开启':'自动日报已关闭')+'</span><button class="text" data-do="reportToggle">'+(d.enabled?'关闭日报':'开启日报')+'</button><button class="text" data-do="reportHide">关闭增长提示</button></section>'+
  (d.last?'<p>最近采样 '+esc(d.last.slice(5,16))+'　目录统计 '+esc(d.lastScan?.slice(5,16)||'等待首次统计')+'</p>':'')+
  (r?reportBody(r):'<div class="panel block">开启后记录空间变化，每天早上 9 点汇总前一天的增减、用途和清理建议。日报不会删除文件。</div>')+'</div>';
  if(r)$('#reportDay').onchange=ev=>{data.reportDay=ev.target.value;reportPage()}
@@ -63,12 +63,13 @@ async function loadReports(op='reports'){
  if(data.tab===6)reportPage();
  try{
   const latest=data.reportData?.reports[0]?.day;
-  data.reportData=await call(op);
+  data.reportData=await call(op);refreshHighlight();
   if(data.reportDay===latest)data.reportDay=null
  }catch(e){data.reportData=null;data.reportError=e.message}
  finally{data.reporting=false;controls();if(data.tab===6)reportPage()}
 }
 function reportAction(op){
+ if(op==='reportHide')return localQuery('setHighlight','off').then(()=>{refreshHighlight();info('概览增长提示已关闭')}).catch(e=>info(e.message));
  if(op==='reportToggle'&&!data.reportData.enabled)return modal('开启本机空间日报？','<p>每小时记录可用空间，分时统计开发项目、下载、应用数据和缓存等目录的占用。每天 09:00 出具前一天的日报，保留最近 30 份。</p><p>仅在本机保存目录路径、下载包名称、大小和建议。不会上传文件或执行清理。首次统计可能需要一些时间。</p>','<button class="primary" data-do="reportEnable">开启日报</button>');
  if(op==='reportEnable')$('dialog').close();
  return loadReports(op==='reportEnable'?'reportsOn':'reportsOff')
@@ -78,5 +79,6 @@ function reportAction(op){
 // Refresh an already open report after the scheduled run.
 setInterval(()=>{
  const now=new Date();
+ if(now.getHours()===9&&now.getMinutes()<6&&!document.hidden)refreshHighlight();
  if(data.tab===6&&data.reportData?.enabled&&now.getHours()===9&&now.getMinutes()<6&&!document.hidden&&!document.querySelector('dialog[open]'))loadReports()
 },60000);

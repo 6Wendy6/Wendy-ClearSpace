@@ -615,9 +615,10 @@ def oneoff_class(rel,tag,version,rule,ui_enabled=False):
 
 # These formats exist only in the browser, never in the cleanup or tagging pipeline.
 BROWSE_TYPES={'.md':'文档','.json':'数据'}
-def output_files(owners,active,mounts,warnings,cfg,browse=False):
+def output_files(owners,active,mounts,warnings,cfg,browse=False,focus=None):
     now=time.time()
     for root,repo,g,problem in output_roots(owners,cfg,warnings):
+        if focus is not None and not any(root.is_relative_to(p) or p.is_relative_to(root) for p in focus):continue
         mode=g['mode'] if g else 'protect'
         if mode=='protect':problem=problem or '项目已全部保护'
         busy=project_block(root,active,mounts) or (project_block(repo,active,mounts) if repo else '')
@@ -663,8 +664,16 @@ def output_files(owners,active,mounts,warnings,cfg,browse=False):
                     if rule=='output_image':
                         row.update(uiOption=not problem and not offline and ui_preview(rel),
                                    expires=image_due(st).isoformat() if kind=='once' else '')
-                    row.update(projectID=g['id'] if g else key_for('workspace:'+str(root.parent)),
-                               root=str(root),offline=offline,bytes=st.st_size,
+                    block=(why if kind in ('protected','keep') else busy or
+                           ('标记失效，请先重新核对' if tag and kind=='review' else '') or
+                           ('临时目录只支持明确的一次性文件' if root.name=='.tmp' and kind!='once' else '') or
+                           ('受保护的资料目录' if any(part.lower() in ('uploads','assets','source','src','originals','evidence','deployment','deliverables','raw','inputs','用户上传','交付','素材') for part in rel.parts[:-1]) else '') or
+                           ('配置或敏感文件' if re.search(r'config|password|secret|token|credential|密钥|密码|账号',str(rel),re.I) else ''))
+                    row.update(created=dt.datetime.fromtimestamp(st.st_birthtime).isoformat(timespec='seconds') if hasattr(st,'st_birthtime') else '',
+                               modified=dt.datetime.fromtimestamp(st.st_mtime).isoformat(timespec='seconds'),
+                               manualBlock=block,manualID=key_for(pathkey+version+mode),
+                               projectID=g['id'] if g else key_for('workspace:'+str(root.parent)),
+                               root=str(root),offline=offline,bytes=st.st_size,birth=int(getattr(st,"st_birthtime",0)),
                                fingerprint=':'.join(map(str,ident(st)[:-1])))
                 yield row,p,st,repo,root,version
 
@@ -672,13 +681,26 @@ def output_report():
     cfg=once_settings()
     warnings=set()
     owners=catalog(warnings,modes())[1]
+    roots=[str(x[0]) for x in output_roots(owners,cfg,warnings)]
     rows=[a[0] for a in output_files(owners,opened(),bind_paths(),warnings,cfg,browse=True)]
     rows.sort(key=lambda r:(not r['ready'],r['kind']!='once',r['kind']!='review',-r['age'],r['path']))
     enabled=set(cfg.get('uiProjects',[]))
     options={g['id']:g['name'] for g in owners.values() if g['id'] in enabled}
     options.update({r['projectID']:r['project'] for r in rows if r.get('uiOption')})
-    return dict(items=rows,enabled=cfg.get('enabled',False),warnings=sorted(warnings),at=stamp(),
+    today=dt.date.today()
+    monday=today-dt.timedelta(days=today.weekday())
+    return dict(roots=roots,previousWeek=[(monday-dt.timedelta(days=7)).isoformat(),monday.isoformat()],
+                items=rows,enabled=cfg.get('enabled',False),warnings=sorted(warnings),at=stamp(),
                 uiProjects=[dict(id=k,name=v,enabled=k in enabled) for k,v in options.items()])
+
+def verify_output(token):
+    if not re.fullmatch('[a-f0-9]{64}',token):raise ValueError('无效的文件编号')
+    for row in output_report()['items']:
+        if row['manualID']!=token:continue
+        if row['manualBlock']:raise ValueError('已保留。'+row['manualBlock'])
+        if not os.access(Path(row['path']).parent,os.W_OK):raise ValueError('没有移动这个文件的权限')
+        return row
+    raise ValueError('文件已变更、移动或授权范围变化，请重新查询')
 
 def output_preference(uid,choice):
     fd=locked()
@@ -709,11 +731,11 @@ def output_preference(uid,choice):
         return dict(ok=True)
     finally:os.close(fd)
 
-def output_entries(owners,active,mounts,warnings,auto):
+def output_entries(owners,active,mounts,warnings,auto,focus=None):
     cfg=once_settings()
     if auto and not cfg.get('enabled',False):return {}
     return {row['id']:(row['rule'],root,repo,[(p,st)]) for row,p,st,repo,root,_ in
-            output_files(owners,active,mounts,warnings,cfg) if row['automatic' if auto else 'ready']}
+            output_files(owners,active,mounts,warnings,cfg,focus=focus) if row['automatic' if auto else 'ready'] and (focus is None or any(p.is_relative_to(f) for f in focus))}
 
 def scopes(auto,warnings,owners,mounts):
     yield 'go',LIB/'Caches/go-build',None
@@ -778,19 +800,20 @@ def old_enough(st,now,days,k=None):
 def eligible(st,k,now):
     return (stat.S_ISREG(st.st_mode) and st.st_nlink==1 and st.st_uid==os.getuid()
             and old_enough(st,now,RULES[k][2],k))
-def scan(auto=False,notes=None):
+def scan(auto=False,notes=None,focus=None):
     warnings=set()
     seen=set()
     entries={}
     now=time.time()
     blocked=busy_rules()
     active=opened()
-    prefs=modes()
-    mounts=bind_paths()
-    owners=catalog(warnings,prefs)[1]
+    project_scope=focus is None or any(x.is_relative_to(p) or p.is_relative_to(x) for x in focus for p in ROOTS+custom_roots())
+    mounts=bind_paths() if project_scope else set()
+    owners=catalog(warnings,modes())[1] if project_scope else {}
     if auto and notes is not None:notes.extend(maintenance_notes(owners))
-    entries.update(output_entries(owners,active,mounts,warnings,auto))
+    if project_scope:entries.update(output_entries(owners,active,mounts,warnings,auto,focus))
     for k,root,repo in scopes(auto,warnings,owners,mounts):
+        if focus is not None and not any(root.is_relative_to(p) for p in focus):continue
         if not regular_dir(root):continue
         if k=='web' and browser_active(root,blocked):
             warnings.add('浏览器或应用运行中，已跳过对应页面缓存')
@@ -828,9 +851,9 @@ def scan(auto=False,notes=None):
         for p,st in matches:h.update(os.fsencode(p)+str(ident(st)).encode())
         entries[h.hexdigest()]=(k,root,repo,matches)
     return entries,sorted(warnings)
-def preview(auto=False):
+def preview(auto=False,focus=None):
     notes=[]
-    entries,warnings=scan(auto,notes)
+    entries,warnings=scan(auto,notes,focus)
     result=[]
     for uid,(k,root,repo,files) in entries.items():
         name,desc,days,global_auto=RULES[k]
@@ -874,11 +897,17 @@ def cleanup(ids=None,auto=False):
         before=disk()
         count=skipped=0
         summary=[]
+        planned=sum(s.st_blocks*512 for uid in wanted for p,s in entries[uid][3])
+        processed=0
+        skips=[]
+        def skip(path,reason,n=1):
+            if len(skips)<40:skips.append(dict(path=str(path),reason=reason,count=n))
         for uid in sorted(wanted):
             k,root,repo,files=entries[uid]
             if auto and not repo and k not in AUTO:continue
             if k in OUTPUT_RULES:
                 if uid not in fresh or fresh[uid][:3]!=(k,root,repo):
+                    skip(files[0][0],'输出状态、占用或授权已变化',len(files))
                     skipped+=len(files)
                     continue
             elif repo:
@@ -886,19 +915,27 @@ def cleanup(ids=None,auto=False):
                 mode=g['mode'] if g and repo not in g['invalid'] else 'protect'
                 if (mode=='protect' or (auto and mode!='auto') or project_block(repo,active,mounts)
                     or not verified(repo,str(root.relative_to(repo)))):
+                    skip(root,'项目保护、占用或 Git 复核未通过',len(files))
                     skipped+=len(files)
                     continue
             focus=str(repo or root)
             if k in busy or (k=='web' and browser_active(root,busy)) or (k not in ('log','devlog','updaterlog') and any(n==focus or n.startswith(focus+'/') for n in active)):
+                skip(root,'目录或对应程序正在使用',len(files))
                 skipped+=len(files)
                 continue
             n=0
             for p,s in files:
                 try:
-                    if repo and not nested_safe(p,root):continue
-                    if repo and auto and k not in OUTPUT_RULES and (k not in AUTO_DAYS or not project_auto(k,p.relative_to(root)) or not old_enough(s,time.time(),AUTO_DAYS[k])):continue
-                    if str(p) not in active and unlink_checked(p,s,k,time.time()):n+=1
-                except OSError:pass
+                    if repo and not nested_safe(p,root):
+                        skip(p,'检测到嵌套仓库或路径异常');continue
+                    if repo and auto and k not in OUTPUT_RULES and (k not in AUTO_DAYS or not project_auto(k,p.relative_to(root)) or not old_enough(s,time.time(),AUTO_DAYS[k])):
+                        skip(p,'不符合自动规则');continue
+                    if str(p) in active:skip(p,'文件正在使用')
+                    elif unlink_checked(p,s,k,time.time()):
+                        n+=1
+                        processed+=s.st_blocks*512
+                    else:skip(p,'文件身份、保留期或安装状态复核未通过')
+                except OSError as err:skip(p,'文件访问失败，错误码 '+str(err.errno))
             summary.append([RULES[k][0],str(files[0][0] if k in OUTPUT_RULES else root),n])
             count+=n
             skipped+=len(files)-n
@@ -906,7 +943,8 @@ def cleanup(ids=None,auto=False):
         after=disk()
         row=dict(at=stamp(),auto=auto,count=count,skipped=skipped,details=summary,before=before['free'],
                  after=after['free'],delta=after['free']-before['free'] if count and before['method']==after['method'] else None,
-                 warnings=sorted(warnings),notes=notes)
+                 warnings=sorted(warnings),notes=notes,planned=planned,processed=processed,
+                 skipDetails=skips,methods=[before['method'],after['method']])
         record(row)
         return row
     finally:os.close(lock)
@@ -1041,11 +1079,22 @@ def status():
     return dict(disk=disk(),history=previous,enabled=enabled,legacy=agent_owned() and not morning_schedule(),first=first,rules=[(k,)+v for k,v in RULES.items()])
 def main():
     op=sys.argv[1]
+    if op in ('investigate','investigateScan','agent'):
+        sys.path.insert(0,str(Path(__file__).resolve().parent))
+        import investigate
+        arg=json.loads(sys.argv[2])
+        if op=='agent':
+            import agent
+            return agent.run(sys.modules[__name__],arg)
+        if op=='investigateScan':return investigate.scoped(sys.modules[__name__],arg)
+        if not isinstance(arg,list) or len(arg)!=1:raise ValueError('无效调查范围')
+        return investigate.investigate(sys.modules[__name__],arg[0])
     if op in ('reports','reportsOn','reportsOff','reportTick'):
         # The app runs with python -I, which omits the script directory.
         sys.path.insert(0,str(Path(__file__).resolve().parent))
         import reports
         return reports.run(sys.modules[__name__],op)
+    if op=='verifyOutput':return verify_output(sys.argv[2])
     if op=='status':return status()
     if op=='finishIntro':return finish_intro()
     if op=='handbook':return dict(text=Path(__file__).with_name('HANDBOOK.md').read_text(encoding='utf-8'))

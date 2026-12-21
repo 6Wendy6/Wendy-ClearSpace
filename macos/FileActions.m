@@ -17,7 +17,7 @@ static BOOL matches(NSDictionary *row, struct stat s) {
         && [row[@"fingerprint"] isEqual:fingerprint];
 }
 
-static BOOL valid(NSDictionary *row) {
+static BOOL validate(NSDictionary *row, BOOL viewer) {
     NSString *path=row[@"path"];
     if (![path isKindOfClass:NSString.class] || ![path hasPrefix:[NSHomeDirectory() stringByAppendingString:@"/"]]
         || ![path.lastPathComponent isEqual:row[@"name"]]) return NO;
@@ -26,10 +26,21 @@ static BOOL valid(NSDictionary *row) {
     for (NSString *p=path; ![p isEqual:NSHomeDirectory()]; p=p.stringByDeletingLastPathComponent) {
         if (p.length<2 || [p.lastPathComponent isEqual:@".."] || [p.lastPathComponent isEqual:@"."]
             || lstat(p.fileSystemRepresentation,&s) || S_ISLNK(s.st_mode)) return NO;
-        if ([p isEqual:path] && !matches(row,s)) return NO;
+        if ([p isEqual:path] && !matches(row,s)) {
+            // LaunchServices writes lastuseddate. For viewing only, accept a metadata
+            // change on the same inode with identical birth time, size and mtime.
+            if (!viewer || !row[@"birth"] || ![row[@"birth"] isEqual:@(s.st_birthtimespec.tv_sec)]) return NO;
+            NSString *content=[NSString stringWithFormat:@"%u:%llu:%lld:%lld:",
+                (unsigned)s.st_dev,(unsigned long long)s.st_ino,(long long)s.st_size,
+                (long long)s.st_mtimespec.tv_sec*1000000000+s.st_mtimespec.tv_nsec];
+            if (!S_ISREG(s.st_mode) || s.st_nlink!=1 || s.st_uid!=getuid() ||
+                ![row[@"fingerprint"] hasPrefix:content]) return NO;
+        }
     }
     return YES;
 }
+
+static BOOL valid(NSDictionary *row) { return validate(row, NO); }
 
 // Keep the source open, refuse replacement, and only remove a partial copy we created.
 static NSString *copyOutput(NSDictionary *row, NSURL *url) {
@@ -58,7 +69,7 @@ static NSString *copyOutput(NSDictionary *row, NSURL *url) {
 }
 
 // Decode a small first-frame preview locally. Only accept a file from the last scan.
-static NSDictionary *thumbnail(NSDictionary *row) {
+static NSDictionary *thumbnail(NSDictionary *row, BOOL large) {
     NSDictionary *skip=@{@"error":@"无法生成缩略图，请使用快速查看。"};
     if (![row[@"type"] isEqual:@"图片"] || [row[@"offline"] boolValue] || !valid(row)) return skip;
     int fd=open([row[@"path"] fileSystemRepresentation],O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK);
@@ -75,7 +86,7 @@ static NSDictionary *thumbnail(NSDictionary *row) {
                   [props[(__bridge NSString *)kCGImagePropertyPixelHeight] doubleValue];
     NSDictionary *opts=@{(__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
                          (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform:@YES,
-                         (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@144};
+                         (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:(large?@1280:@144)};
     CGImageRef image=pixels>0 && pixels<=48000000 ?
         CGImageSourceCreateThumbnailAtIndex(source,0,(__bridge CFDictionaryRef)opts):NULL;
     CFRelease(source);
@@ -96,26 +107,53 @@ static NSDictionary *thumbnail(NSDictionary *row) {
 
 @implementation FileActions
 - (void)updateItems:(NSArray *)items {
-    NSMutableDictionary *index=[NSMutableDictionary dictionary];
+    NSMutableDictionary *index=self.index.count<10000?[self.index mutableCopy]:nil;
+    if (!index) index=[NSMutableDictionary dictionary];
     for (NSDictionary *row in items) if (row[@"id"] && row[@"fingerprint"]) index[row[@"id"]]=row;
     self.index=index;
+}
+- (void)trash:(NSString *)identifier verify:(NSDictionary *(^)(NSString *))verify reply:(void (^)(NSDictionary *))reply {
+    NSDictionary *row=self.index[identifier];
+    if (!row || !valid(row) || [row[@"manualBlock"] length] || !row[@"manualID"]) {
+        reply(@{@"error":changed});return;
+    }
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+        NSDictionary *fresh=verify(row[@"manualID"]);
+        if (fresh[@"error"]) {dispatch_async(dispatch_get_main_queue(),^{reply(fresh);});return;}
+        dispatch_async(dispatch_get_main_queue(),^{
+            if (![self.index[identifier][@"fingerprint"] isEqual:row[@"fingerprint"]] || ![fresh[@"manualID"] isEqual:row[@"manualID"]] ||
+                ![fresh[@"path"] isEqual:row[@"path"]] || [fresh[@"manualBlock"] length] || !valid(row)) {
+                reply(@{@"error":changed});return;
+            }
+            NSError *error=nil;
+            BOOL moved=[NSFileManager.defaultManager trashItemAtURL:[NSURL fileURLWithPath:row[@"path"]]
+                                      resultingItemURL:nil error:&error];
+            if (moved) reply(@{@"trashed":@YES});
+            else reply(@{@"error":error.localizedDescription?:@"无法移入废纸篓，未尝试永久删除。"});
+        });
+    });
 }
 - (void)closePreview:(id)sender { [self.preview.sheetParent endSheet:self.preview]; }
 - (void)perform:(NSString *)action identifier:(NSString *)identifier
          window:(NSWindow *)window reply:(void (^)(NSDictionary *))reply {
     NSDictionary *row=[identifier isKindOfClass:NSString.class]?self.index[identifier]:nil;
-    if (!row || !valid(row)) {reply(@{@"error":changed});return;}
-    if ([action isEqual:@"outputThumb"]) {
+    BOOL viewer=[@[@"outputOpen",@"outputReveal",@"outputPreview"] containsObject:action];
+    if (!row || !validate(row,viewer)) {reply(@{@"error":changed});return;}
+    if ([action isEqual:@"outputThumb"] || [action isEqual:@"outputLarge"]) {
         static dispatch_queue_t queue;
         static dispatch_once_t once;
         dispatch_once(&once,^{queue=dispatch_queue_create("local.diskcare.thumbnails",DISPATCH_QUEUE_SERIAL);});
         dispatch_async(queue,^{@autoreleasepool {
-            NSDictionary *result=thumbnail(row);
+            NSDictionary *result=thumbnail(row,[action isEqual:@"outputLarge"]);
             dispatch_async(dispatch_get_main_queue(),^{reply(result);});
         }});
         return;
     }
     NSURL *url=[NSURL fileURLWithPath:row[@"path"]];
+    if ([action isEqual:@"outputReveal"]) {
+        [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[url]];
+        reply(@{@"requested":@YES});return;
+    }
     if (window.attachedSheet) {reply(@{@"error":@"请先关闭当前面板。"});return;}
     if ([row[@"offline"] boolValue]) {
         if (![action isEqual:@"outputFetch"]) {reply(@{@"error":@"请先从 iCloud 下载文件。"});return;}
@@ -129,6 +167,20 @@ static NSDictionary *thumbnail(NSDictionary *row) {
         if (valid(row) && [NSFileManager.defaultManager startDownloadingUbiquitousItemAtURL:url error:&error])
             reply(@{@"fetching":@YES});
         else reply(@{@"error":error.localizedDescription?:@"请在访达中下载后刷新。"});
+        return;
+    }
+    if ([action isEqual:@"outputOpen"]) {
+        NSString *ext=url.pathExtension.lowercaseString;
+        if (access(url.fileSystemRepresentation,R_OK) || !access(url.fileSystemRepresentation,X_OK)
+            || [@[@"command",@"workflow",@"pkg",@"mpkg",@"terminal",@"scpt",@"applescript",@"webloc",@"url",@"sh",@"tool",@"action",@"shortcut",@"inetloc",@"app",@"alias"] containsObject:ext]) {
+            reply(@{@"error":@"无法读取或不支持启动此文件，请在 Finder 中核对。"});return;
+        }
+        [NSWorkspace.sharedWorkspace openURL:url configuration:NSWorkspaceOpenConfiguration.configuration
+            completionHandler:^(NSRunningApplication *app,NSError *error){
+                dispatch_async(dispatch_get_main_queue(),^{
+                    reply(app?@{@"opened":@YES}:@{@"error":error.localizedDescription?:@"未找到默认应用。"});
+                });
+            }];
         return;
     }
     if ([action isEqual:@"outputSave"]) {

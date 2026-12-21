@@ -131,7 +131,15 @@ static NSDictionary *RunEngine(NSArray *args) {
  NSString *op=body[@"op"];
  NSNumber *token=body[@"token"];
  if (![op isKindOfClass:NSString.class] || ![token isKindOfClass:NSNumber.class])return;
- if ([@[@"outputPreview",@"outputSave",@"outputFetch",@"outputThumb"] containsObject:op]) {
+ if ([op isEqual:@"outputTrash"] && [body[@"arg"] isKindOfClass:NSString.class]) {
+  [self.files trash:body[@"arg"] verify:^NSDictionary *(NSString *key){
+   return RunEngine(@[@"-I",@"-B",engine(),@"verifyOutput",key]);
+  } reply:^(NSDictionary *payload){
+   [self.web callAsyncJavaScript:@"window.receive(token, payload)" arguments:@{@"token":token,@"payload":payload} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
+  }];
+  return;
+ }
+ if ([@[@"outputOpen",@"outputReveal",@"outputLarge",@"outputPreview",@"outputSave",@"outputFetch",@"outputThumb"] containsObject:op]) {
   [self.files perform:op identifier:body[@"arg"] window:self.window reply:^(NSDictionary *payload){
    [self.web callAsyncJavaScript:@"window.receive(token, payload)" arguments:@{@"token":token,@"payload":payload} inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
   }];
@@ -166,7 +174,7 @@ static NSDictionary *RunEngine(NSArray *args) {
   [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[[NSURL fileURLWithPath:p]]];
   return;
  }
- if (![@[@"reports",@"reportsOn",@"reportsOff",@"status",@"outputs",@"outputPref",@"addRoot",@"dropRoot",@"finishIntro",@"handbook",@"disk",@"usage",@"projects",@"policy",@"plan",@"scan",@"clean",@"enable",@"disable"] containsObject:op])return;
+ if (![@[@"agent",@"investigate",@"investigateScan",@"reports",@"reportsOn",@"reportsOff",@"status",@"outputs",@"outputPref",@"addRoot",@"dropRoot",@"finishIntro",@"handbook",@"disk",@"usage",@"projects",@"policy",@"plan",@"scan",@"clean",@"enable",@"disable"] containsObject:op])return;
  NSMutableArray *args=[@[@"-I",@"-B",engine(),op] mutableCopy];
  if ([op isEqual:@"addRoot"]) {
   NSOpenPanel *panel=[NSOpenPanel openPanel];
@@ -183,7 +191,7 @@ static NSDictionary *RunEngine(NSArray *args) {
   if (![body[@"arg"] isKindOfClass:NSString.class])return;
   [args addObject:body[@"arg"]];
  }
- if ([op isEqual:@"outputPref"] || [op isEqual:@"clean"] || [op isEqual:@"policy"]) {
+ if ([op isEqual:@"agent"] || [op isEqual:@"investigate"] || [op isEqual:@"investigateScan"] || [op isEqual:@"outputPref"] || [op isEqual:@"clean"] || [op isEqual:@"policy"]) {
   if (![body[@"arg"] isKindOfClass:NSArray.class])return;
   NSData *d=[NSJSONSerialization dataWithJSONObject:body[@"arg"] options:0 error:NULL];
   [args addObject:[[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding]];
@@ -191,7 +199,7 @@ static NSDictionary *RunEngine(NSArray *args) {
  dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0),^{
   NSDictionary *obj=RunEngine(args);
   dispatch_async(dispatch_get_main_queue(),^{
-   if([op isEqual:@"outputs"])[self.files updateItems:obj[@"items"]];
+   if([op isEqual:@"outputs"] || ([op isEqual:@"agent"] && [body[@"arg"][0] isEqual:@"find"]))[self.files updateItems:obj[@"items"]];
    if([op isEqual:@"clean"])[self refreshSpace:nil];
    if([obj[@"disk"] isKindOfClass:NSDictionary.class]){
     self.totalBytes=[obj[@"disk"][@"total"] doubleValue];

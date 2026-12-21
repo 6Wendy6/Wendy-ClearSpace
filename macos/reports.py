@@ -174,6 +174,7 @@ def day_report(day,points,history,created,seen_at):
             if n:kinds[title]=kinds.get(title,0)+n
         events.append(dict(at=r['at'],count=r['count'],auto=r['auto'],delta=r.get('delta'),kinds=kinds))
     return dict(day=daystr,generated=seen_at,full=full,legacy=legacy,graph=graph,change=change,
+                exclusive=True,total=samples[0]["total"] if samples else None,
                 method='历史记录' if legacy else samples[0]['method'] if samples else '',
                 period=period,issues=sorted(issues),gap=gap,events=events,
                 up=rows(delta,1),down=rows(delta,-1),created=rows(survivors,1),
